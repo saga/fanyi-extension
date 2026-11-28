@@ -1,0 +1,127 @@
+/**
+ * Agent 轨迹的批次分割与信息去重。
+ *
+ * 回归背景：
+ * 1. 同一项目的轨迹会跨多次翻译批次；相邻事件间隔超过 20 分钟时要在 UI 上
+ *    加分割线并用交替底色标出不同批次。
+ * 2. 轨迹详情行和底部 meta 行曾经同时渲染 project-id / run-id / model，
+ *    同一条事件里信息重复两遍。
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  AGENT_TRAJECTORY_BATCH_GAP_MS,
+  agentTrajectoryDetail,
+  agentTrajectoryRole,
+  agentTrajectoryTitle,
+  decorateAgentTrajectoryEvents,
+  formatAgentTrajectoryGap,
+} from '../entrypoints/document/documentAgentTrajectory';
+
+function event(id: number, createdAt: string, payload: Record<string, unknown> = {}) {
+  return { eventId: id, runId: 'run-1', type: 'model.usage', createdAt, payload };
+}
+
+describe('Agent 轨迹批次分割', () => {
+  it('相邻事件间隔不超过 20 分钟时保持同一批次', () => {
+    const rows = decorateAgentTrajectoryEvents([
+      event(3, '2026-11-29T08:10:00.000Z'),
+      event(2, '2026-11-29T08:00:00.000Z'),
+      event(1, '2026-11-29T07:40:00.000Z'),
+    ]);
+    expect(rows.map((row) => row.trajectoryBatchIndex)).toEqual([1, 1, 1]);
+    expect(rows.map((row) => row.trajectoryBatchGapMs)).toEqual([0, 0, 0]);
+  });
+
+  it('间隔超过 20 分钟时，较旧的事件开始新批次并记录间隔', () => {
+    const rows = decorateAgentTrajectoryEvents([
+      event(3, '2026-11-29T09:30:00.000Z'),
+      event(2, '2026-11-29T07:00:00.000Z'),
+      event(1, '2026-11-29T06:50:00.000Z'),
+    ]);
+    expect(rows.map((row) => row.trajectoryBatchIndex)).toEqual([1, 2, 2]);
+    expect(rows[1].trajectoryBatchGapMs).toBe(150 * 60 * 1000);
+    expect(rows[2].trajectoryBatchGapMs).toBe(0);
+  });
+
+  it('阈值是严格大于 20 分钟', () => {
+    const exactlyTwenty = decorateAgentTrajectoryEvents([
+      event(2, '2026-11-29T08:20:00.000Z'),
+      event(1, '2026-11-29T08:00:00.000Z'),
+    ]);
+    expect(exactlyTwenty[1].trajectoryBatchGapMs).toBe(0);
+    expect(exactlyTwenty[1].trajectoryBatchIndex).toBe(1);
+
+    const overTwenty = decorateAgentTrajectoryEvents([
+      event(2, '2026-11-29T08:20:01.000Z'),
+      event(1, '2026-11-29T08:00:00.000Z'),
+    ]);
+    expect(overTwenty[1].trajectoryBatchGapMs).toBe(20 * 60 * 1000 + 1000);
+    expect(overTwenty[1].trajectoryBatchIndex).toBe(2);
+  });
+
+  it('缺少 createdAt 的事件不制造假间隔', () => {
+    const rows = decorateAgentTrajectoryEvents([
+      event(2, '2026-11-29T09:00:00.000Z'),
+      { eventId: 1, type: 'run.finished', payload: {} },
+    ]);
+    expect(rows[1].trajectoryBatchGapMs).toBe(0);
+    expect(rows[1].trajectoryBatchIndex).toBe(1);
+  });
+
+  it('默认阈值是 20 分钟', () => {
+    expect(AGENT_TRAJECTORY_BATCH_GAP_MS).toBe(20 * 60 * 1000);
+  });
+});
+
+describe('formatAgentTrajectoryGap', () => {
+  it('分钟级和小时级间隔都按人可读格式展示', () => {
+    expect(formatAgentTrajectoryGap(21 * 60 * 1000)).toBe('21 分钟');
+    expect(formatAgentTrajectoryGap(2 * 60 * 60 * 1000 + 15 * 60 * 1000)).toBe('2 小时 15 分');
+    expect(formatAgentTrajectoryGap(3 * 60 * 60 * 1000)).toBe('3 小时');
+  });
+});
+
+describe('轨迹身份信息去重', () => {
+  it('详情行不再重复 project-id / run-id / model', () => {
+    const detail = agentTrajectoryDetail(event(1, '2026-11-29T08:00:00.000Z', {
+      provider: 'workbuddy',
+      model: 'deepseek-v4.1-flash',
+      thinkingMode: 'adaptive',
+      effort: 'high',
+      inputTokens: 100,
+      outputTokens: 20,
+    }), 'project-1');
+    expect(detail).not.toContain('project-id');
+    expect(detail).not.toContain('run-id');
+    expect(detail).not.toContain('model ');
+    expect(detail).not.toContain('thinking ');
+    expect(detail).not.toContain('effort ');
+  });
+
+  it('装饰后的事件提供统一的模型信息，供 meta 行单独渲染', () => {
+    const [row] = decorateAgentTrajectoryEvents([event(1, '2026-11-29T08:00:00.000Z', {
+      provider: 'workbuddy',
+      taskProfile: { model: 'deepseek-v4.1-flash', effort: 'high' },
+    })]);
+    expect(row.trajectoryModelInfo.provider).toBe('workbuddy');
+    expect(row.trajectoryModelInfo.model).toBe('deepseek-v4.1-flash');
+    expect(row.trajectoryModelInfo.effort).toBe('high');
+  });
+});
+
+describe('中文编辑档案事件展示', () => {
+  it('使用中文标题与角色，不再回退到原始事件名', () => {
+    const profileEvent = {
+      eventId: 2595,
+      runId: 'run-1',
+      type: 'chinese-editorial-profile.analysis.started',
+      payload: { acceptedSegmentCount: 120, selectedSampleCount: 24, chapterCount: 8 },
+    };
+    expect(agentTrajectoryTitle(profileEvent)).toBe('中文编辑档案分析开始');
+    expect(agentTrajectoryRole(profileEvent)).toBe('中文编辑档案 Agent');
+    expect(agentTrajectoryDetail(profileEvent)).toContain('已采纳样本 120 段');
+    expect(agentTrajectoryDetail(profileEvent)).toContain('分析样本 24 段');
+    expect(agentTrajectoryDetail(profileEvent)).toContain('覆盖章节 8');
+  });
+});

@@ -30,6 +30,53 @@ export function formatTokenCount(value: unknown): string {
   return n >= 10000 ? (n / 1000).toFixed(1) + 'k' : n.toLocaleString();
 }
 
+/**
+ * 相邻轨迹事件超过该间隔就视为进入了另一批翻译。
+ * 20 分钟足够覆盖单批模型调用、审校与重试，又不会被正常的秒级/分钟级事件拆开。
+ */
+export const AGENT_TRAJECTORY_BATCH_GAP_MS = 20 * 60 * 1000;
+
+/** 批次间隔展示：分钟级直接报分钟，小时级补上小时，避免出现 137 分钟这种读数。 */
+export function formatAgentTrajectoryGap(value: unknown): string {
+  const ms = Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) return '—';
+  const minutes = Math.max(1, Math.round(ms / 60000));
+  if (minutes < 60) return minutes + ' 分钟';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours + ' 小时' + (rest ? ' ' + rest + ' 分' : '');
+}
+
+/**
+ * 给按「新→旧」排列的轨迹事件标出批次。
+ *
+ * 只比较相邻事件的真实时间：间隔超过阈值时，较旧的那条事件开始新的一组。
+ * 不按 run-id 分组，因为同一 Run 可能因暂停/恢复跨越多批，而旧事件窗口里的
+ * run-id 也可能已被清理；时间间隔才是 UI 上可验证的批次边界。
+ */
+export function decorateAgentTrajectoryEvents(
+  events: any[],
+  gapMs = AGENT_TRAJECTORY_BATCH_GAP_MS,
+): any[] {
+  let batchIndex = 1;
+  let previousTime: number | null = null;
+  return events.map((event) => {
+    const time = toDateValue(event?.createdAt)?.getTime() ?? null;
+    let batchGapMs = 0;
+    if (previousTime != null && time != null && previousTime - time > gapMs) {
+      batchGapMs = previousTime - time;
+      batchIndex += 1;
+    }
+    if (time != null) previousTime = time;
+    return {
+      ...event,
+      trajectoryBatchIndex: batchIndex,
+      trajectoryBatchGapMs: batchGapMs,
+      trajectoryModelInfo: resolveAgentTrajectoryModelInfo(event),
+    };
+  });
+}
+
 interface UsageSummary {
   inputTokens?: unknown;
   outputTokens?: unknown;
@@ -66,6 +113,7 @@ function usageDetailLine(usage: UsageSummary | null | undefined): string | null 
 export function agentTrajectoryRole(event: any): string {
   const type = String(event?.type || '');
   const stage = String(event?.payload?.stage || '');
+  if (type.startsWith('chinese-editorial-profile.')) return '中文编辑档案 Agent';
   if (type.startsWith('context-graph.')) return '全书预处理';
   if (stage === 'style-review' || (type === 'stage.started' && /文风|声音/.test(String(event?.payload?.label || '')))) return '人物声音 / 文风 Agent';
   if (stage === 'review' || type === 'review.context.ready') return '准确性 / 术语 Reviewer';
@@ -123,6 +171,13 @@ export function agentTrajectoryTitle(event: any): string {
     'translation.context-memory.persisted': '项目人物记忆已更新',
     'translation.context-memory.skipped': '项目记忆更新已跳过',
     'translation.context-memory.unchanged': '没有新的上下文候选',
+    'chinese-editorial-profile.analysis.started': '中文编辑档案分析开始',
+    'chinese-editorial-profile.analysis.failed': '中文编辑档案分析失败',
+    'chinese-editorial-profile.analysis.discarded': '中文编辑档案分析结果已丢弃',
+    'chinese-editorial-profile.auto-adopted': '中文编辑档案已生成并启用',
+    'chinese-editorial-profile.update.auto-adopted': '中文编辑档案已更新',
+    'chinese-editorial-profile.update.skipped': '中文编辑档案更新已跳过',
+    'chinese-editorial-profile.skipped': '中文编辑档案分析已跳过',
     'context-graph.phase': p.phase === 'model-analysis' ? '开始分析人物、实体与规范译名' : '开始扫描全书原文',
     'context-graph.scan.completed': '全书扫描与样本规划完成',
     'context-graph.completed': '全书预处理完成',
@@ -167,16 +222,10 @@ export function resolveAgentTrajectoryModelInfo(event: any): AgentTrajectoryMode
   };
 }
 
-export function agentTrajectoryDetail(event: any, projectId?: unknown): string {
+export function agentTrajectoryDetail(event: any, _projectId?: unknown): string {
   const p = event?.payload || {};
   const type = String(event?.type || '');
   const details: string[] = [];
-  const resolvedProjectId = projectId != null && String(projectId).trim() !== ''
-    ? String(projectId)
-    : (event?.projectId != null ? String(event.projectId)
-      : (p.projectId != null ? String(p.projectId) : ''));
-  const resolvedRunId = event?.runId != null ? String(event.runId)
-    : (p.runId != null ? String(p.runId) : '');
   if (p.chapter) details.push('章节：' + p.chapter);
   if (type === 'plan.ready') {
     details.push('原文片段 ' + (p.segmentCount ?? '?') + ' 段，规划 ' + (p.batchCount ?? '?') + ' 批');
@@ -190,7 +239,6 @@ export function agentTrajectoryDetail(event: any, projectId?: unknown): string {
     }
   }
   if (type === 'run.context.ready') {
-    details.push('模型 ' + (p.provider || '?') + '/' + (p.model || '运行时默认'));
     details.push('语言方向 ' + (p.sourceLang || '?') + ' → ' + (p.targetLang || '?'));
     details.push('实体 ' + (p.memoryEntities ?? 0) + '，人物声音 ' + (p.characterVoices ?? 0) + '，术语 ' + (p.glossaryTerms ?? 0));
   }
@@ -214,7 +262,6 @@ export function agentTrajectoryDetail(event: any, projectId?: unknown): string {
     if (p.contextHash) details.push('Context hash ' + String(p.contextHash).slice(0, 12));
   }
   if (type === 'batch.prompt.ready') {
-    details.push('模型 ' + (p.provider || '?') + '/' + (p.model || '运行时默认'));
     details.push('原文 ' + (p.sourceChars ?? '?') + ' 字符，系统指令 ' + (p.systemPromptChars ?? '?') + ' 字符，用户提示 ' + (p.userPromptChars ?? '?') + ' 字符');
     details.push('前文 ' + (p.precedingSegmentCount ?? 0) + ' 段，规范译名 ' + (p.contextGraphNameMappingCount ?? 0));
     if (Array.isArray(p.contextGraphNameMappingPreview) && p.contextGraphNameMappingPreview.length) {
@@ -272,7 +319,6 @@ export function agentTrajectoryDetail(event: any, projectId?: unknown): string {
     details.push('来源扫描 ' + (p.segmentCount ?? '?') + ' 段');
     if (p.sampleCount != null) details.push('本轮样本 ' + p.sampleCount + ' 段');
     if (p.sourceLang) details.push('语言方向 ' + p.sourceLang + ' → ' + (p.targetLang || '?'));
-    if (p.model) details.push('模型 ' + p.provider + '/' + p.model);
   }
   if (type === 'context-graph.scan.completed') {
     details.push('扫描 ' + (p.segmentCount ?? '?') + ' 段 / ' + (p.chapterCount ?? '?') + ' 章');
@@ -283,23 +329,20 @@ export function agentTrajectoryDetail(event: any, projectId?: unknown): string {
     details.push('人物 ' + (p.characterCount ?? 0) + '，其他实体 ' + (p.entityCount ?? 0) + '，关系 ' + (p.relationshipCount ?? 0));
     details.push('规范译名 ' + (p.canonicalNameMappingCount ?? 0) + ' · 无效证据 ' + (p.invalidEvidenceCount ?? 0));
   }
+  if (type.startsWith('chinese-editorial-profile.')) {
+    if (p.acceptedSegmentCount != null) details.push('已采纳样本 ' + p.acceptedSegmentCount + ' 段');
+    if (p.selectedSampleCount != null) details.push('分析样本 ' + p.selectedSampleCount + ' 段');
+    if (p.sampleCount != null && p.selectedSampleCount == null) details.push('分析样本 ' + p.sampleCount + ' 段');
+    if (p.chapterCount != null) details.push('覆盖章节 ' + p.chapterCount);
+    if (p.evidenceCount != null) details.push('证据 ' + p.evidenceCount + ' 条');
+    if (p.profileFingerprint) details.push('档案指纹 ' + String(p.profileFingerprint).slice(0, 12));
+    if (p.durationMs != null) details.push('耗时 ' + formatAgentDuration(p.durationMs));
+    const usageLine = usageDetailLine(p.usage);
+    if (usageLine) details.push(usageLine);
+  }
   const error = p.error || p.warning;
   if (error) details.push('错误：' + String(error));
   if (p.reason) details.push('原因：' + String(p.reason));
-  const identityParts: string[] = [];
-  if (resolvedProjectId) identityParts.push('project-id ' + resolvedProjectId);
-  if (resolvedRunId) identityParts.push('run-id ' + resolvedRunId);
-  // 模型与思考配置：与 project-id / run-id 一样作为小字标识，便于排查每次调用实际使用的模型。
-  const modelInfo = resolveAgentTrajectoryModelInfo(event);
-  if (modelInfo.provider || modelInfo.model) {
-    identityParts.push('model ' + (modelInfo.provider || '?') + '/' + (modelInfo.model || '运行时默认'));
-  }
-  if (modelInfo.thinkingMode) {
-    identityParts.push('thinking ' + modelInfo.thinkingMode);
-  }
-  if (modelInfo.effort) identityParts.push('effort ' + modelInfo.effort);
-  if (modelInfo.fallbackModel) identityParts.push('fallback ' + modelInfo.fallbackModel);
-  if (identityParts.length) details.push(identityParts.join('   '));
   return details.join(' · ') || (p.label ? String(p.label) : '已记录持久化事件。');
 }
 

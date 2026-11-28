@@ -7,6 +7,7 @@ import { fortuneRule } from './fortune-rules';
 import { youtubeRule } from './youtube-rules';
 import { gartnerRule } from './gartner-rules';
 import { stateOfDevsRule } from './stateofdevs-rules';
+import { claudeRule } from './claude-rules';
 
 const RULES: SiteRule[] = [
   githubRule,
@@ -16,6 +17,7 @@ const RULES: SiteRule[] = [
   youtubeRule,
   gartnerRule,
   stateOfDevsRule,
+  claudeRule,
 ];
 
 export function matchSiteRule(url: string): MatchedRule | null {

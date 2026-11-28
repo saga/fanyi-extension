@@ -1024,36 +1024,51 @@
         </div>
 
         <div class="agent-trajectory-list">
-          <article
-            v-for="event in agentTrajectoryVisibleEvents"
-            :key="event.eventId"
-            class="agent-trace-row"
-            :class="'trace-' + agentTrajectoryStatus(event)"
-          >
-            <div class="agent-trace-rail">
-              <span class="agent-trace-dot"></span>
-              <span class="agent-trace-line"></span>
+          <template v-for="event in agentTrajectoryVisibleEvents" :key="event.eventId">
+            <div
+              v-if="event.trajectoryBatchGapMs"
+              class="agent-trace-batch-divider"
+              :class="'agent-trace-batch-' + (event.trajectoryBatchIndex % 2)"
+            >
+              <span class="agent-trace-batch-rule"></span>
+              <span class="agent-trace-batch-label">
+                间隔 {{ formatAgentTrajectoryGap(event.trajectoryBatchGapMs) }} · 另一翻译批次
+              </span>
+              <span class="agent-trace-batch-rule"></span>
             </div>
-            <div class="agent-trace-body">
-              <div class="agent-trace-heading">
-                <strong>{{ agentTrajectoryTitle(event) }}</strong>
-                <span class="chip">{{ agentTrajectoryRole(event) }}</span>
-                <span class="chip" :class="'diagnostic-' + agentTrajectoryStatus(event)">{{ agentTrajectoryStatusLabel(event) }}</span>
-                <time class="muted small">{{ formatAgentTime(event.createdAt) }}</time>
+            <article
+              class="agent-trace-row"
+              :class="[
+                'trace-' + agentTrajectoryStatus(event),
+                'agent-trace-batch-' + (event.trajectoryBatchIndex % 2),
+              ]"
+            >
+              <div class="agent-trace-rail">
+                <span class="agent-trace-dot"></span>
+                <span class="agent-trace-line"></span>
               </div>
-              <p class="agent-trace-detail">{{ agentTrajectoryDetail(event) }}</p>
-              <div class="agent-trace-meta">
-                <span v-if="workspaceProject?.projectId">project-id {{ workspaceProject.projectId }}</span>
-                <span v-if="event.runId">run-id {{ event.runId }}</span>
-                <span v-if="event.payload?.provider || event.payload?.model">model {{ event.payload?.provider || '?' }}/{{ event.payload?.model || '运行时默认' }}</span>
-                <span v-if="event.payload?.thinkingMode || event.payload?.thinking_mode">thinking {{ event.payload?.thinkingMode || event.payload?.thinking_mode }}</span>
-                <span v-if="event.payload?.effort">effort {{ event.payload.effort }}</span>
-                <span v-if="event.payload?.fallbackModel || event.payload?.fallback_model">fallback {{ event.payload?.fallbackModel || event.payload?.fallback_model }}</span>
-                <span>事件 #{{ event.eventId }}</span>
-                <span v-if="event.payload?.batchIndex">批次 {{ event.payload.batchIndex }}{{ event.payload.batchCount ? '/' + event.payload.batchCount : '' }}</span>
-                <span v-if="event.payload?.durationMs != null">耗时 {{ formatAgentDuration(event.payload.durationMs) }}</span>
-                <span v-if="event.payload?.requestId">Request {{ event.payload.requestId.slice(0, 12) }}</span>
-              </div>
+              <div class="agent-trace-body">
+                <div class="agent-trace-heading">
+                  <strong>{{ agentTrajectoryTitle(event) }}</strong>
+                  <span class="chip">{{ agentTrajectoryRole(event) }}</span>
+                  <span class="chip" :class="'diagnostic-' + agentTrajectoryStatus(event)">{{ agentTrajectoryStatusLabel(event) }}</span>
+                  <time class="muted small">{{ formatAgentTime(event.createdAt) }}</time>
+                </div>
+                <p class="agent-trace-detail">{{ agentTrajectoryDetail(event) }}</p>
+                <div class="agent-trace-meta">
+                  <span v-if="workspaceProject?.projectId">project-id {{ workspaceProject.projectId }}</span>
+                  <span v-if="event.runId">run-id {{ event.runId }}</span>
+                  <span v-if="event.trajectoryModelInfo.provider || event.trajectoryModelInfo.model">
+                    model {{ event.trajectoryModelInfo.provider || '?' }}/{{ event.trajectoryModelInfo.model || '运行时默认' }}
+                  </span>
+                  <span v-if="event.trajectoryModelInfo.thinkingMode">thinking {{ event.trajectoryModelInfo.thinkingMode }}</span>
+                  <span v-if="event.trajectoryModelInfo.effort">effort {{ event.trajectoryModelInfo.effort }}</span>
+                  <span v-if="event.trajectoryModelInfo.fallbackModel">fallback {{ event.trajectoryModelInfo.fallbackModel }}</span>
+                  <span>事件 #{{ event.eventId }}</span>
+                  <span v-if="event.payload?.batchIndex">批次 {{ event.payload.batchIndex }}{{ event.payload.batchCount ? '/' + event.payload.batchCount : '' }}</span>
+                  <span v-if="event.payload?.durationMs != null">耗时 {{ formatAgentDuration(event.payload.durationMs) }}</span>
+                  <span v-if="event.payload?.requestId">Request {{ event.payload.requestId.slice(0, 12) }}</span>
+                </div>
               <button
                 v-if="agentTrajectoryHasFailureDetails(event)"
                 type="button"
@@ -1097,6 +1112,7 @@
               </div>
             </div>
           </article>
+          </template>
           <p v-if="!agentTrajectoryLoading && !agentTrajectoryVisibleEvents.length" class="review-empty">
             {{ agentTrajectoryEvents.length ? '当前筛选条件下没有事件。' : '还没有 Agent 事件。打开本机 Agent 并启动一次翻译或全书预处理后，这里会自动显示各阶段轨迹。' }}
           </p>
@@ -1178,6 +1194,7 @@ import {
   formatAgentDuration,
   formatAgentTime,
   formatAgentDateTime,
+  formatAgentTrajectoryGap,
   type AgentTrajectoryFilter,
 } from './documentAgentTrajectory';
 import {

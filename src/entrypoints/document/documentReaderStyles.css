@@ -728,7 +728,14 @@
 .agent-task-main small { overflow-wrap: anywhere; }
 .agent-trajectory-idle { padding: .7rem .85rem; border-radius: .6rem; color: var(--muted, #667085); background: var(--subtle, #f7f8fa); font-size: .83rem; line-height: 1.5; }
 .agent-trajectory-list { display: flex; flex-direction: column; gap: 0; }
-.agent-trace-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: .65rem; min-width: 0; }
+.agent-trace-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: .65rem; min-width: 0; padding: .3rem .45rem .05rem; border-radius: .55rem; border-left: 3px solid transparent; }
+/* 间隔超过 20 分钟的相邻事件属于不同翻译批次；交替底色让批次边界在长列表里也能一眼分辨。 */
+.agent-trace-row.agent-trace-batch-0 { background: color-mix(in srgb, #2f6fed 4%, transparent); border-left-color: color-mix(in srgb, #2f6fed 30%, transparent); }
+.agent-trace-row.agent-trace-batch-1 { background: color-mix(in srgb, #8b5cf6 5%, transparent); border-left-color: color-mix(in srgb, #8b5cf6 30%, transparent); }
+.agent-trace-batch-divider { display: flex; align-items: center; gap: .65rem; margin: .55rem .45rem .7rem; color: var(--muted, #667085); font-size: .72rem; }
+.agent-trace-batch-divider.agent-trace-batch-1 { color: #6d46c7; }
+.agent-trace-batch-rule { flex: 1 1 auto; height: 0; border-top: 1px dashed currentColor; opacity: .55; }
+.agent-trace-batch-label { flex: 0 0 auto; white-space: nowrap; font-weight: 600; letter-spacing: .01em; }
 .agent-trace-rail { display: flex; flex-direction: column; align-items: center; }
 .agent-trace-dot { width: .62rem; height: .62rem; flex: 0 0 auto; margin-top: .34rem; border-radius: 50%; border: 2px solid #98a2b3; background: var(--panel, white); }
 .agent-trace-line { width: 1px; flex: 1 1 auto; min-height: 1.2rem; background: var(--border, #d0d5dd); }

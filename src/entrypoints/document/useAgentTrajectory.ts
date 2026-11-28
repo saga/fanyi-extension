@@ -5,6 +5,7 @@ import { workspaceApi } from './documentWorkspaceClient';
 import {
   agentTrajectoryRelatedFailureEvents as agentTrajectoryRelatedFailureEventsOf,
   computeAgentTrajectoryActiveTasks,
+  decorateAgentTrajectoryEvents,
   filterAgentTrajectoryEvents,
   type AgentTrajectoryFilter,
 } from './documentAgentTrajectory';
@@ -227,7 +228,7 @@ export function useAgentTrajectory(deps: AgentTrajectoryDeps) {
   }
 
   const agentTrajectoryVisibleEvents = computed(() =>
-    filterAgentTrajectoryEvents(agentTrajectoryEvents.value, agentTrajectoryFilter.value),
+    decorateAgentTrajectoryEvents(filterAgentTrajectoryEvents(agentTrajectoryEvents.value, agentTrajectoryFilter.value)),
   );
 
   const agentTrajectoryActiveTasks = computed(() => computeAgentTrajectoryActiveTasks(agentTrajectoryEvents.value, agentTrajectoryContextGraphRuns.value));
