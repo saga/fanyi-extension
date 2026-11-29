@@ -44,7 +44,7 @@ const EXTENSION_UI_SELECTORS = [
  * 5. 在浏览器上下文内联外联样式表（服务端 cssInliner 抓不到防爬站点的 CSS，
  *    见 inlineStylesheets.ts 头注释），让缓存页自包含。
  */
-async function prepareHtmlForServer(): Promise<string> {
+export async function prepareHtmlForServer(): Promise<string> {
   const clone = document.documentElement.cloneNode(true) as HTMLElement;
 
   // 清理 clone 上的翻译标记，恢复成"已标记 block id 但未翻译"的状态。
@@ -693,4 +693,77 @@ export async function translateViaServer(
 
   const translatedHtml = await response.text();
   return applyServerTranslatedHtml(translatedHtml, blocks, nodeMap);
+}
+
+/**
+ * 从翻译服务地址派生 only-save 地址。
+ * 自定义 serverUrl 可能以 /fanyi/page 结尾，也可能只配到域名，两种都兼容。
+ */
+export function getSaveOriginalServerUrl(config: Config): string {
+  const configured = config.serverUrl?.trim();
+  if (!configured) return 'https://s.sunxiunan.com/fanyi/save-original';
+  try {
+    const url = new URL(configured);
+    url.pathname = url.pathname.replace(/\/fanyi\/page\/?$/, '') + '/fanyi/save-original';
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return 'https://s.sunxiunan.com/fanyi/save-original';
+  }
+}
+
+export interface SaveOriginalServerResult {
+  ok: boolean;
+  contentHash?: string;
+  htmlChars?: number;
+}
+
+/**
+ * 只把原始 HTML 存档到服务端，不调用翻译。
+ * 与 translateViaServer 共用 HTML 采集、请求通道（含 CSP 代理重试）和会话标识。
+ */
+export async function saveOriginalViaServer(
+  config: Config,
+  html: string,
+  url: string,
+  title: string,
+): Promise<SaveOriginalServerResult> {
+  const body: Record<string, unknown> = {
+    html,
+    url,
+    title,
+    source: config.sourceLang || 'auto',
+    target: config.targetLang || 'zh',
+    client: buildClientInfo(),
+    sessionId: getSessionId(),
+  };
+  const response = await requestTranslationServer(getSaveOriginalServerUrl(config), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const errorBody = await response.text().catch(() => '');
+    throw new ServerTranslationError(
+      `原文保存失败: ${response.status} ${response.statusText}` +
+        (errorBody ? ` — ${errorBody.slice(0, 200)}` : ''),
+      response.status,
+    );
+  }
+  let result: {
+    ok?: boolean;
+    contentHash?: string;
+    htmlChars?: number;
+    error?: string;
+  } = {};
+  try {
+    result = JSON.parse(await response.text());
+  } catch {
+    // 非 JSON 响应视为未确认，避免把错误页面当成保存成功。
+  }
+  if (result.ok !== true) {
+    throw new Error(`原文保存失败: ${result.error || '服务端未确认'}`);
+  }
+  return { ok: true, contentHash: result.contentHash, htmlChars: result.htmlChars };
 }

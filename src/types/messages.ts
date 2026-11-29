@@ -275,6 +275,17 @@ export type TranslateEmbeddedFramesResponse =
   | { success: true }
   | { success: false; error: string };
 
+/** 把当前页面的原始 HTML 存档到服务端，不调用翻译。 */
+export interface SaveOriginalMessage {
+  action: 'saveOriginal';
+}
+
+export interface SaveOriginalResult {
+  success: boolean;
+  message: string;
+  contentHash?: string;
+}
+
 /** Ask the content script to mine its DOM for a PDF source (wrapper pages). */
 export interface FindPdfSourceMessage {
   action: 'findPdfSource';
@@ -291,7 +302,8 @@ export type ContentMessage =
   | ToggleTranslationMessage
   | TranslationStreamUpdateMessage
   | ExtractChatContextMessage
-  | FindPdfSourceMessage;
+  | FindPdfSourceMessage
+  | SaveOriginalMessage;
 
 // ============================================================
 // Responses

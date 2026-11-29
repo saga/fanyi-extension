@@ -307,6 +307,12 @@ export default defineBackground({
             title: '用本页内容对话',
             contexts: ['page'],
           });
+
+          browser.contextMenus.create({
+            id: 'save-original',
+            title: '保存原文',
+            contexts: ['page'],
+          });
         } catch (error) {
           logger.warn('Context menu creation failed:', error);
         }
@@ -389,6 +395,9 @@ export default defineBackground({
             case 'chat-page':
               // 右键菜单"用本页内容对话"：打开浏览器级侧栏对话这一页
               void openSidePanel(tab.id);
+              break;
+            case 'save-original':
+              browser.tabs.sendMessage(tab.id, { action: 'saveOriginal' }).catch(() => {});
               break;
           }
         });

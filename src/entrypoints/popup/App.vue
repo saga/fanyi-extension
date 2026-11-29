@@ -183,9 +183,11 @@
       <div class="actions-minor">
         <button @click="openDocument" title="翻译本地文档（txt/md/html/srt/vtt/json/pdf/docx/epub）">文档</button>
         <button @click="restoreOriginal" title="恢复原网页">恢复</button>
+        <button @click="saveOriginal" title="保存原始 HTML 到服务端（不翻译）">保存原文</button>
         <button @click="clearCache" title="清空所有翻译缓存">清除缓存</button>
       </div>
       <span v-if="cacheClearMessage" class="hint-text" role="status">{{ cacheClearMessage }}</span>
+      <span v-if="saveOriginalMessage" class="hint-text" role="status">{{ saveOriginalMessage }}</span>
     </div>
   </div>
 </template>
@@ -238,6 +240,7 @@ const localAgentPathItems = computed(() => localAgentDiagnostics.value ? [
   { key: 'envFile', label: '环境配置文件', value: localAgentDiagnostics.value.paths.envFile },
 ] : []);
 const cacheClearMessage = ref('');
+const saveOriginalMessage = ref('');
 /** 服务端翻译设置面板折叠状态（默认收起，保持 popup 紧凑）。 */
 const serverExpanded = ref(false);
 let checkTimer: number | null = null;
@@ -432,6 +435,27 @@ async function restoreOriginal() {
   if (tab?.id) {
     browser.runtime.sendMessage({ action: 'relayToContent', tabId: tab.id, message: { action: 'restoreOriginal' } })
       .catch(() => {});
+  }
+}
+
+async function saveOriginal() {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) return;
+  saveOriginalMessage.value = '正在保存原文…';
+  try {
+    const relayed = await browser.runtime.sendMessage({
+      action: 'relayToContent',
+      tabId: tab.id,
+      message: { action: 'saveOriginal' },
+    }) as {
+      success?: boolean;
+      response?: { success: boolean; message: string } | null;
+      error?: string;
+    };
+    saveOriginalMessage.value = relayed.response?.message
+      || (relayed.success ? '原文已保存' : (relayed.error || '保存失败，请重试。'));
+  } catch (error) {
+    saveOriginalMessage.value = '保存失败：' + (error instanceof Error ? error.message : String(error));
   }
 }
 

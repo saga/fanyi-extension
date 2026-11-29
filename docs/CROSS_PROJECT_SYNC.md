@@ -750,3 +750,6 @@ Local Agent 模式下，两个仓库统一遵循 **Server-only persistence**：
 - 若用户选择直接 Provider，或启用 Local Agent，PDF.js 继续沿用对应的原有执行路径，不会写入 Vocal Saga 的网页翻译记录。Local Agent 小说文档依旧由 local-agent-service 项目 SQLite 管理，不能混入 /fanyi/page。
 
 回归测试覆盖 PDF viewer URL 解包、合成页面请求、PDF fragment 归一化、block 映射、非法本地 URL 拒绝，以及 D1 写入失败警告。
+## 原文存档 only-save 接口（2026-11-29）
+
+popup 的「保存原文」按钮与右键菜单「保存原文」共用 `saveOriginal` 消息；content script 用 `prepareHtmlForServer()` 采集 HTML 后 POST `/fanyi/save-original`，不调用翻译、不发 provider/apiKey/blocks。服务端把原文作为 `original-v1:` 前缀的独立记录写入 translations 表，`/fanyi/page/check` 不会把它当译文命中，`/article/:id` 可直接查看原文。协议细节见 vocal-saga 的 `CROSS_PROJECT_SYNC.md` 同名章节。

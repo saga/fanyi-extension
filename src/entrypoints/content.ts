@@ -32,6 +32,7 @@ import {
 import { setupTouchEvents } from './content/touchGesture';
 import { setupMobileControls } from './content/mobileControls';
 import { findPdfSource } from './utils/pdfSource';
+import { saveOriginalFromContent } from './content/saveOriginal';
 import type { ContentMessage, FindPdfSourceResponse } from '../types/messages';
 
 import { logger } from '../utils/logger';
@@ -170,6 +171,10 @@ export default defineContentScript({
           if (isEmbeddedFrame && !frameFallbackUsed) return undefined;
           handleAction('toggle');
           return undefined;
+        case 'saveOriginal':
+          if (isEmbeddedFrame && !frameFallbackUsed) return undefined;
+          // 返回 Promise：popup 通过 relayToContent 拿到保存结果并显示。
+          return saveOriginalFromContent();
         case 'translationStreamUpdate':
           // 预留：流式翻译当前未启用，保留接口以便后续接入
           return undefined;
