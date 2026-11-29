@@ -50,9 +50,9 @@ export function formatAgentTrajectoryGap(value: unknown): string {
 /**
  * 给按「新→旧」排列的轨迹事件标出批次。
  *
- * 只比较相邻事件的真实时间：间隔超过阈值时，较旧的那条事件开始新的一组。
- * 不按 run-id 分组，因为同一 Run 可能因暂停/恢复跨越多批，而旧事件窗口里的
- * run-id 也可能已被清理；时间间隔才是 UI 上可验证的批次边界。
+ * 批次只比较相邻事件的真实时间：同一 Run 可能因暂停/恢复跨越多批，
+ * 时间间隔才是 UI 上可验证的批次边界。run-id 变化另外标记 Run 边界，
+ * 两种边界互不替代：不同 Run 可能在很短时间内先后执行，间隔大也可能仍是同一 Run。
  */
 export function decorateAgentTrajectoryEvents(
   events: any[],
@@ -60,6 +60,7 @@ export function decorateAgentTrajectoryEvents(
 ): any[] {
   let batchIndex = 1;
   let previousTime: number | null = null;
+  let previousRunId: string | null = null;
   return events.map((event) => {
     const time = toDateValue(event?.createdAt)?.getTime() ?? null;
     let batchGapMs = 0;
@@ -68,10 +69,18 @@ export function decorateAgentTrajectoryEvents(
       batchIndex += 1;
     }
     if (time != null) previousTime = time;
+
+    // 事件按新→旧排列：run-id 变化时，较旧的那条是另一个 Run 的起点。
+    // 缺失 run-id 的事件不参与比较，避免历史事件制造假边界。
+    const runId = typeof event?.runId === 'string' && event.runId ? event.runId : null;
+    const trajectoryRunBoundary = runId != null && previousRunId != null && runId !== previousRunId;
+    if (runId != null) previousRunId = runId;
+
     return {
       ...event,
       trajectoryBatchIndex: batchIndex,
       trajectoryBatchGapMs: batchGapMs,
+      trajectoryRunBoundary,
       trajectoryModelInfo: resolveAgentTrajectoryModelInfo(event),
     };
   });

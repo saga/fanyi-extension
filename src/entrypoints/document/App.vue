@@ -1026,13 +1026,18 @@
         <div class="agent-trajectory-list">
           <template v-for="event in agentTrajectoryVisibleEvents" :key="event.eventId">
             <div
-              v-if="event.trajectoryBatchGapMs"
+              v-if="event.trajectoryRunBoundary || event.trajectoryBatchGapMs"
               class="agent-trace-batch-divider"
               :class="'agent-trace-batch-' + (event.trajectoryBatchIndex % 2)"
             >
               <span class="agent-trace-batch-rule"></span>
               <span class="agent-trace-batch-label">
-                间隔 {{ formatAgentTrajectoryGap(event.trajectoryBatchGapMs) }} · 另一翻译批次
+                <template v-if="event.trajectoryRunBoundary">
+                  另一 Run · run-id {{ String(event.runId).slice(0, 12) }}
+                </template>
+                <template v-else>
+                  间隔 {{ formatAgentTrajectoryGap(event.trajectoryBatchGapMs) }} · 另一翻译批次
+                </template>
               </span>
               <span class="agent-trace-batch-rule"></span>
             </div>

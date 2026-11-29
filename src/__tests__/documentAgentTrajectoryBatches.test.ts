@@ -2,8 +2,8 @@
  * Agent 轨迹的批次分割与信息去重。
  *
  * 回归背景：
- * 1. 同一项目的轨迹会跨多次翻译批次；相邻事件间隔超过 20 分钟时要在 UI 上
- *    加分割线并用交替底色标出不同批次。
+ * 1. 同一项目的轨迹会跨多次翻译批次和多次 Run；相邻事件间隔超过 20 分钟
+ *    或 run-id 变化时要在 UI 上加分割线，轨迹行本身保持无底色。
  * 2. 轨迹详情行和底部 meta 行曾经同时渲染 project-id / run-id / model，
  *    同一条事件里信息重复两遍。
  */
@@ -67,6 +67,33 @@ describe('Agent 轨迹批次分割', () => {
     ]);
     expect(rows[1].trajectoryBatchGapMs).toBe(0);
     expect(rows[1].trajectoryBatchIndex).toBe(1);
+  });
+
+  it('run-id 变化时，较旧的事件标记为另一个 Run 的起点', () => {
+    const rows = decorateAgentTrajectoryEvents([
+      { ...event(3, '2026-11-29T08:10:00.000Z'), runId: 'run-2' },
+      { ...event(2, '2026-11-29T08:09:00.000Z'), runId: 'run-1' },
+      event(1, '2026-11-29T08:08:00.000Z'),
+    ]);
+    expect(rows.map((row) => row.trajectoryRunBoundary)).toEqual([false, true, false]);
+    expect(rows[1].trajectoryBatchGapMs).toBe(0);
+  });
+
+  it('相邻事件缺少 run-id 时不制造假 Run 边界', () => {
+    const rows = decorateAgentTrajectoryEvents([
+      { ...event(2, '2026-11-29T08:10:00.000Z'), runId: 'run-2' },
+      { ...event(1, '2026-11-29T08:09:00.000Z'), runId: '' },
+    ]);
+    expect(rows[1].trajectoryRunBoundary).toBe(false);
+  });
+
+  it('Run 边界与批次间隔可以同时出现', () => {
+    const rows = decorateAgentTrajectoryEvents([
+      { ...event(2, '2026-11-29T09:30:00.000Z'), runId: 'run-2' },
+      event(1, '2026-11-29T08:00:00.000Z'),
+    ]);
+    expect(rows[1].trajectoryRunBoundary).toBe(true);
+    expect(rows[1].trajectoryBatchGapMs).toBe(90 * 60 * 1000);
   });
 
   it('默认阈值是 20 分钟', () => {
