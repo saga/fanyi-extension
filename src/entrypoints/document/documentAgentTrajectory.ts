@@ -126,6 +126,7 @@ export function agentTrajectoryRole(event: any): string {
   if (type.startsWith('context-graph.')) return '全书预处理';
   if (stage === 'chinese-literary-editing') return '中文文学编辑 Agent';
   if (stage === 'style-review-expression') return '文学表达审校 Agent';
+  if (stage === 'style-review-full') return '双语文学风格审校 Agent';
   if (stage === 'style-review-voice' || stage === 'style-review' || (type === 'stage.started' && /文风|声音/.test(String(event?.payload?.label || '')))) return '人物声音 / 叙述风格 Agent';
   if (stage === 'accuracy-review' || stage === 'review' || type === 'review.context.ready') return '准确性 / 术语 Reviewer';
   if (stage === 'translate' || type.startsWith('batch.') || type === 'translation-brief.ready' ||
@@ -176,6 +177,7 @@ export function agentTrajectoryTitle(event: any): string {
     'stage.started': withSuffix(p.label || ({
       'chinese-literary-editing': '中文文学编辑',
       'style-review-expression': '双语文学表达审校',
+      'style-review-full': '双语文学表达与人物声音审校',
       'style-review-voice': '人物声音与叙述风格审校',
       'style-review': '人物声音与文风审校',
       'accuracy-review': '双语准确性与术语终审',
@@ -186,6 +188,7 @@ export function agentTrajectoryTitle(event: any): string {
     'stage.completed': withSuffix(p.label || ({
       'chinese-literary-editing': '中文文学编辑',
       'style-review-expression': '双语文学表达审校',
+      'style-review-full': '双语文学表达与人物声音审校',
       'style-review-voice': '人物声音与叙述风格审校',
       'style-review': '人物声音与文风审校',
       'accuracy-review': '双语准确性与术语终审',
@@ -196,6 +199,7 @@ export function agentTrajectoryTitle(event: any): string {
     'stage.warning': String(p.label || ({
       'chinese-literary-editing': '中文文学编辑',
       'style-review-expression': '双语文学表达审校',
+      'style-review-full': '双语文学表达与人物声音审校',
       'style-review-voice': '人物声音与叙述风格审校',
       'style-review': '人物声音与文风审校',
       'accuracy-review': '双语准确性与术语终审',
@@ -473,9 +477,10 @@ export function computeAgentTrajectoryActiveTasks(events: any[], contextGraphRun
       tasks.delete(runId + ':' + p.stage + ':' + (p.batchIndex ?? 0));
     } else if (type === 'batch.completed') {
       const batchIndex = p.batchIndex ?? 0;
-      tasks.delete(runId + ':translate:' + batchIndex);
-      tasks.delete(runId + ':review:' + batchIndex);
-      tasks.delete(runId + ':style-review:' + batchIndex);
+      // A batch may contain several named review stages; remove any orphaned active task for it.
+      for (const key of Array.from(tasks.keys())) {
+        if (key.startsWith(runId + ':') && key.endsWith(':' + batchIndex)) tasks.delete(key);
+      }
     } else if (['run.failed', 'run.completed', 'run.finished', 'run.cancelled', 'run.paused', 'run.partial', 'run.awaiting_acceptance'].includes(type)) {
       for (const key of Array.from(tasks.keys())) if (key.startsWith(runId + ':')) tasks.delete(key);
     }
