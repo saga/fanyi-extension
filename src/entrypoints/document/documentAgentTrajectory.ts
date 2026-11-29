@@ -124,8 +124,10 @@ export function agentTrajectoryRole(event: any): string {
   const stage = String(event?.payload?.stage || '');
   if (type.startsWith('chinese-editorial-profile.')) return '中文编辑档案 Agent';
   if (type.startsWith('context-graph.')) return '全书预处理';
-  if (stage === 'style-review' || (type === 'stage.started' && /文风|声音/.test(String(event?.payload?.label || '')))) return '人物声音 / 文风 Agent';
-  if (stage === 'review' || type === 'review.context.ready') return '准确性 / 术语 Reviewer';
+  if (stage === 'chinese-literary-editing') return '中文文学编辑 Agent';
+  if (stage === 'style-review-expression') return '文学表达审校 Agent';
+  if (stage === 'style-review-voice' || stage === 'style-review' || (type === 'stage.started' && /文风|声音/.test(String(event?.payload?.label || ''))) return '人物声音 / 叙述风格 Agent';
+  if (stage === 'accuracy-review' || stage === 'review' || type === 'review.context.ready') return '准确性 / 术语 Reviewer';
   if (stage === 'translate' || type.startsWith('batch.') || type === 'translation-brief.ready' ||
       type === 'translations.accepted' || type.startsWith('translation.context-')) return '翻译 Agent';
   if (type.startsWith('run.') || type === 'plan.ready') return '任务编排';
@@ -144,8 +146,14 @@ export function agentTrajectoryTitle(event: any): string {
   if (type === 'run.finished' && Number(payload.counts?.failed || 0) > 0) {
     return '运行结束（' + Number(payload.counts.failed) + ' 个片段失败）';
   }
-  if (type === 'batch.completed' && Array.isArray(payload.failedIds) && payload.failedIds.length) {
-    return '批次流程结束（' + payload.failedIds.length + ' 个片段失败）';
+  if (type === 'batch.completed') {
+    const details: string[] = [];
+    if (Array.isArray(payload.failedIds) && payload.failedIds.length) details.push(payload.failedIds.length + ' 个片段失败');
+    const reviewStatusLabels: Record<string, string> = {
+      partial: '审校部分覆盖', failed: '准确性终审失败', timeout: '准确性终审超时',
+    };
+    if (reviewStatusLabels[String(payload.reviewStatus || '')]) details.push(reviewStatusLabels[String(payload.reviewStatus)]);
+    if (details.length) return '批次流程结束（' + details.join('；') + '）';
   }
   if (type === 'batch.translation.completed' && Array.isArray(payload.failedIds) && payload.failedIds.length) {
     return '初译完成（' + payload.failedIds.length + ' 个片段失败）';
@@ -164,9 +172,35 @@ export function agentTrajectoryTitle(event: any): string {
     'batch.output.validation': '模型输出校验告警',
     'batch.completed': '批次与审校流程结束',
     'batch.discarded': '批次结果已丢弃',
-    'stage.started': withSuffix(p.label || (stage === 'style-review' ? '人物声音与文风审校' : stage === 'review' ? '准确性与术语审校' : stage === 'translate' ? '初译阶段' : '工作流阶段'), '开始'),
-    'stage.completed': withSuffix(p.label || (stage === 'style-review' ? '人物声音与文风审校' : stage === 'review' ? '准确性与术语审校' : stage === 'validate' ? '结果校验' : '工作流阶段'), '完成'),
-    'stage.warning': String(stage === 'style-review' ? '人物声音与文风审校' : stage === 'review' ? '准确性与术语审校' : '工作流阶段') + '告警',
+    'stage.started': withSuffix(p.label || ({
+      'chinese-literary-editing': '中文文学编辑',
+      'style-review-expression': '双语文学表达审校',
+      'style-review-voice': '人物声音与叙述风格审校',
+      'style-review': '人物声音与文风审校',
+      'accuracy-review': '双语准确性与术语终审',
+      'review': '准确性与术语审校',
+      'deterministic-review': '本地确定性检查',
+      'translate': '初译阶段',
+    } as Record<string, string>)[stage] || '工作流阶段', '开始'),
+    'stage.completed': withSuffix(p.label || ({
+      'chinese-literary-editing': '中文文学编辑',
+      'style-review-expression': '双语文学表达审校',
+      'style-review-voice': '人物声音与叙述风格审校',
+      'style-review': '人物声音与文风审校',
+      'accuracy-review': '双语准确性与术语终审',
+      'review': '准确性与术语审校',
+      'deterministic-review': '本地确定性检查',
+      'validate': '结果校验',
+    } as Record<string, string>)[stage] || '工作流阶段', '完成'),
+    'stage.warning': String(p.label || ({
+      'chinese-literary-editing': '中文文学编辑',
+      'style-review-expression': '双语文学表达审校',
+      'style-review-voice': '人物声音与叙述风格审校',
+      'style-review': '人物声音与文风审校',
+      'accuracy-review': '双语准确性与术语终审',
+      'review': '准确性与术语审校',
+      'deterministic-review': '本地确定性检查',
+    } as Record<string, string>)[stage] || '工作流阶段') + '告警',
     'model.call.failed': '模型调用失败',
     'review.context.ready': 'Reviewer 上下文已准备',
     'review.discarded': '审校结果已丢弃',

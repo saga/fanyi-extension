@@ -137,8 +137,8 @@ export interface Config {
   documentTranslationConcurrency: number;
   documentReviewConcurrency: number;
   /**
-   * 审校强度：strong=文风+准确性两次调用；medium=一次合并调用（默认）；
-   * weak=仅本地确定性检查，不发模型请求；off=不审校。
+   * 审校强度：strong=中文目标下中文编辑+人物声音/文风+准确性终审；其他目标下完整双语文风+准确性终审；
+   * medium=双语文学表达+准确性两次独立调用；weak=仅本地确定性检查；off=不审校。
    */
   documentReviewStrength: DocumentReviewStrength;
   documentPrecedingContextSegments: number;
