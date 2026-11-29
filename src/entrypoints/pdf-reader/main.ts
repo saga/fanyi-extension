@@ -5,12 +5,18 @@ import { getConfig } from '../utils/config';
 import { detectLanguage } from '../utils/languageDetector';
 import { translateBlocksViaServer } from '../content/serverTranslation';
 import type { TextBlock } from '../utils/blockExtractor';
+import {
+  isLikelyPdfMath,
+  linesToPdfParagraphs,
+  normalizePdfLine,
+  type PdfParagraph,
+} from '../utils/pdfParagraphs';
 import { isPdfUrl } from '../utils/pdfSource';
 import type { FetchPdfBinaryResponse, TranslateChunkMessage, TranslateChunkResponse } from '../../types/messages';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-type Paragraph = { id: string; text: string; page: number; heading: boolean; translated?: string };
+type Paragraph = PdfParagraph;
 type PdfTextItem = { str: string; transform: number[]; width: number; height: number; hasEOL?: boolean };
 
 const params = new URLSearchParams(location.search);
@@ -40,17 +46,6 @@ async function downloadPdf(url: string): Promise<{ data: Uint8Array; fileName?: 
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return { data: bytes, fileName: response.fileName };
-}
-
-function isLikelyMath(text: string): boolean {
-  const compact = text.replace(/\s/g, '');
-  if (compact.length < 3) return false;
-  const symbols = (compact.match(/[=<>±×÷∑∏∫√∞∂∇∈∉⊂⊃≤≥≠≈→←↔∀∃λμσθαβγδπΩℝℤℕ∝∼∩∪]/g) || []).length;
-  return symbols >= 2 || (/[=<>]/.test(compact) && /[_^{}]/.test(compact));
-}
-
-function normalizeLine(text: string): string {
-  return text.replace(/\s+/g, ' ').replace(/\u00ad/g, '').trim();
 }
 
 function splitColumns(items: PdfTextItem[], pageWidth: number): PdfTextItem[][] {
@@ -83,32 +78,8 @@ function itemsToLines(items: PdfTextItem[]): string[] {
     line.parts.push(item);
   }
   return lines.sort((a,b)=>b.y-a.y).map(line =>
-    normalizeLine(line.parts.sort((a,b)=>a.transform[4]!-b.transform[4]!).map(item=>item.str).join(' '))
+    normalizePdfLine(line.parts.sort((a,b)=>a.transform[4]!-b.transform[4]!).map(item=>item.str).join(' '))
   ).filter(Boolean);
-}
-
-function linesToParagraphs(lines: string[], page: number): Paragraph[] {
-  const result: Paragraph[] = [];
-  let buffer: string[] = [];
-  const flush = () => {
-    const text = normalizeLine(buffer.join(' '));
-    buffer = [];
-    if (text.length < 18 || isLikelyMath(text)) {
-      if (text.length >= 4) result.push({id:'p'+page+'-'+result.length,text,page,heading:false});
-      return;
-    }
-    const heading = text.length < 115 && !/[.!?;:,]$/.test(text) &&
-      (/^(\d+(\.\d+)*\s+)?[A-Z][A-Za-z0-9 ,:()/-]{2,}$/.test(text) || text === text.toUpperCase());
-    result.push({id:'p'+page+'-'+result.length,text,page,heading});
-  };
-  for (const line of lines) {
-    if (!line) continue;
-    if (buffer.length && /[.!?:;)]$/.test(buffer[buffer.length-1]!) && line.length > 35) flush();
-    buffer.push(line);
-    if (line.length < 100 && /^(\d+(\.\d+)*\s+)?[A-Z][A-Za-z0-9 ,:()/-]{2,}$/.test(line)) flush();
-  }
-  if (buffer.length) flush();
-  return result;
 }
 
 async function extractPdf(url: string): Promise<void> {
@@ -133,9 +104,12 @@ async function extractPdf(url: string): Promise<void> {
         typeof (item as PdfTextItem).str === 'string' && !!(item as PdfTextItem).str.trim()
       ) as unknown as PdfTextItem[];
       const columns = splitColumns(items, viewport.width);
-      const pageParagraphs = columns.flatMap(column =>
-        linesToParagraphs(itemsToLines(column), pageNo)
-      );
+      let columnOffset = 0;
+      const pageParagraphs = columns.flatMap((column) => {
+        const paragraphs = linesToPdfParagraphs(itemsToLines(column), pageNo, columnOffset);
+        columnOffset += paragraphs.length;
+        return paragraphs;
+      });
       all.push(...pageParagraphs);
       page.cleanup();
     }
@@ -207,7 +181,7 @@ async function translateAll(): Promise<void> {
       ? (detected.language === 'unknown' ? 'en' : detected.language)
       : config.sourceLang;
     const targetLang = config.targetLang || 'zh';
-    const eligible = paragraphs.filter(p => !p.translated && !isLikelyMath(p.text) && p.text.length >= (p.heading ? 4 : 18));
+    const eligible = paragraphs.filter(p => !p.translated && !isLikelyPdfMath(p.text) && p.text.length >= (p.heading ? 4 : 18));
     let cacheWarning: string | undefined;
     if (config.useServerTranslation && !config.useLocalAgent) {
       const serverBlocks: TextBlock[] = eligible.map((paragraph, index) => ({
@@ -251,7 +225,7 @@ async function translateAll(): Promise<void> {
       status('正在翻译：'+done+' / '+eligible.length+' 段');
     }
     }
-    translated = paragraphs.every(p => isLikelyMath(p.text) || p.text.length < (p.heading ? 4 : 18) || !!p.translated);
+    translated = paragraphs.every(p => isLikelyPdfMath(p.text) || p.text.length < (p.heading ? 4 : 18) || !!p.translated);
     const completionMessage = translated
       ? '翻译完成。共翻译 '+paragraphs.filter(p=>p.translated).length+' 段。'
       : '部分段落未返回译文，可再次点击重试。';
