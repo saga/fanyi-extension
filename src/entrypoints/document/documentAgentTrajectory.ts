@@ -220,6 +220,7 @@ export function agentTrajectoryTitle(event: any): string {
     'run.completed': '运行完成',
     'run.finished': p.status === 'failed' ? '运行结束但存在失败' : p.status === 'partial' ? '运行部分完成' : '运行结束',
     'translations.accepted': '译文已采纳',
+    'translations.auto-acceptance.skipped': '自动采纳已跳过（质量验收未通过，译文保留并等待人工复核）',
     'translation.context-delta.parsed': '初译上下文证据校验',
     'translation.context-delta.saved': '人物与上下文候选已保存',
     'translation.context-wave.ready': '后续翻译上下文已冻结',

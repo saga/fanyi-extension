@@ -190,6 +190,18 @@ describe('分离后的文学审校任务轨迹', () => {
 });
 
 
+describe('文学审校失败后的自动采纳状态', () => {
+  it('明确提示自动采纳已跳过，且译文保留等待人工复核', () => {
+    const event = {
+      eventId: 122, runId: 'run-1', type: 'translations.auto-acceptance.skipped',
+      createdAt: '2026-11-29T08:02:00.000Z',
+      payload: { manualAcceptanceAvailable: true, reason: 'literary-review-incomplete' },
+    };
+    expect(agentTrajectoryTitle(event)).toContain('自动采纳已跳过');
+    expect(agentTrajectoryTitle(event)).toContain('等待人工复核');
+  });
+});
+
 describe('强档非中文文学审校轨迹', () => {
   it('shows the full bilingual literary review as a distinct task', () => {
     const event = {
