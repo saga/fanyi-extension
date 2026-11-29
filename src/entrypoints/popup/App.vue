@@ -1,6 +1,5 @@
 <template>
   <div class="popup-container">
-    <h2>简简单单翻译</h2>
     <div class="settings">
       <div v-if="!config.useLocalAgent" class="input-item">
         <label>DeepSeek API Key</label>
