@@ -151,10 +151,17 @@ export function agentTrajectoryTitle(event: any): string {
     const details: string[] = [];
     if (Array.isArray(payload.failedIds) && payload.failedIds.length) details.push(payload.failedIds.length + ' 个片段失败');
     const reviewStatusLabels: Record<string, string> = {
-      partial: '审校部分覆盖', failed: '准确性终审失败', timeout: '准确性终审超时',
+      partial: '审校部分覆盖，质量验收未完成',
+      failed: '准确性终审失败，保留初译并需复核',
+      timeout: '准确性终审超时，保留初译并需复核',
     };
     const reviewStatusLabel = reviewStatusLabels[String(payload.reviewStatus || '')];
-    if (reviewStatusLabel) details.push(reviewStatusLabel);
+    if (reviewStatusLabel) {
+      const missingCount = Array.isArray(payload.reviewMissingIds) ? payload.reviewMissingIds.length : 0;
+      details.push(reviewStatusLabel + (missingCount ? '（' + missingCount + ' 段待复核）' : ''));
+    } else if (payload.reviewDisposition === 'needs_review') {
+      details.push('质量验收未完成，初译保留并需复核');
+    }
     if (details.length) return '批次流程结束（' + details.join('；') + '）';
   }
   if (type === 'batch.translation.completed' && Array.isArray(payload.failedIds) && payload.failedIds.length) {

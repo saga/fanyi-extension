@@ -169,11 +169,23 @@ describe('分离后的文学审校任务轨迹', () => {
     expect(agentTrajectoryRole(stageEvent('accuracy-review'))).toBe('准确性 / 术语 Reviewer');
   });
 
-  it('批次终态明确呈现 partial、failed 和 timeout 审校状态', () => {
+  it('批次终态明确呈现需复核状态和未覆盖片段数量', () => {
     const base = { eventId: 100, runId: 'run-1', type: 'batch.completed', createdAt: '2026-11-29T08:00:00.000Z' };
-    expect(agentTrajectoryTitle({ ...base, payload: { reviewStatus: 'partial' } })).toContain('审校部分覆盖');
-    expect(agentTrajectoryTitle({ ...base, payload: { reviewStatus: 'failed' } })).toContain('准确性终审失败');
-    expect(agentTrajectoryTitle({ ...base, payload: { reviewStatus: 'timeout' } })).toContain('准确性终审超时');
+    const partial = agentTrajectoryTitle({ ...base, payload: {
+      reviewStatus: 'partial', reviewDisposition: 'needs_review', reviewMissingIds: ['p2', 'p4'],
+    } });
+    expect(partial).toContain('审校部分覆盖');
+    expect(partial).toContain('2 段待复核');
+    const failed = agentTrajectoryTitle({ ...base, payload: {
+      reviewStatus: 'failed', reviewDisposition: 'needs_review', reviewMissingIds: ['p1'],
+    } });
+    expect(failed).toContain('准确性终审失败');
+    expect(failed).toContain('保留初译并需复核');
+    const timeout = agentTrajectoryTitle({ ...base, payload: {
+      reviewStatus: 'timeout', reviewDisposition: 'needs_review',
+    } });
+    expect(timeout).toContain('准确性终审超时');
+    expect(timeout).toContain('保留初译并需复核');
   });
 });
 
