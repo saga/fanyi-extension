@@ -13,6 +13,7 @@ import {
   AGENT_TRAJECTORY_BATCH_GAP_MS,
   agentTrajectoryDetail,
   agentTrajectoryRole,
+  computeAgentTrajectoryActiveTasks,
   agentTrajectoryTitle,
   decorateAgentTrajectoryEvents,
   formatAgentTrajectoryGap,
@@ -150,5 +151,55 @@ describe('中文编辑档案事件展示', () => {
     expect(agentTrajectoryDetail(profileEvent)).toContain('已采纳样本 120 段');
     expect(agentTrajectoryDetail(profileEvent)).toContain('分析样本 24 段');
     expect(agentTrajectoryDetail(profileEvent)).toContain('覆盖章节 8');
+  });
+});
+
+
+describe('分离后的文学审校任务轨迹', () => {
+  const stageEvent = (stage: string, label?: string) => ({
+    eventId: 99, runId: 'run-1', type: 'stage.started',
+    createdAt: '2026-11-29T08:00:00.000Z',
+    payload: { stage, label },
+  });
+
+  it('分别显示中文编辑、文学表达、人物声音和准确性终审角色', () => {
+    expect(agentTrajectoryRole(stageEvent('chinese-literary-editing'))).toBe('中文文学编辑 Agent');
+    expect(agentTrajectoryRole(stageEvent('style-review-expression'))).toBe('文学表达审校 Agent');
+    expect(agentTrajectoryRole(stageEvent('style-review-voice'))).toBe('人物声音 / 叙述风格 Agent');
+    expect(agentTrajectoryRole(stageEvent('accuracy-review'))).toBe('准确性 / 术语 Reviewer');
+  });
+
+  it('批次终态明确呈现 partial、failed 和 timeout 审校状态', () => {
+    const base = { eventId: 100, runId: 'run-1', type: 'batch.completed', createdAt: '2026-11-29T08:00:00.000Z' };
+    expect(agentTrajectoryTitle({ ...base, payload: { reviewStatus: 'partial' } })).toContain('审校部分覆盖');
+    expect(agentTrajectoryTitle({ ...base, payload: { reviewStatus: 'failed' } })).toContain('准确性终审失败');
+    expect(agentTrajectoryTitle({ ...base, payload: { reviewStatus: 'timeout' } })).toContain('准确性终审超时');
+  });
+});
+
+
+describe('强档非中文文学审校轨迹', () => {
+  it('shows the full bilingual literary review as a distinct task', () => {
+    const event = {
+      eventId: 101, runId: 'run-1', type: 'stage.started',
+      createdAt: '2026-11-29T08:00:00.000Z',
+      payload: { stage: 'style-review-full', label: '双语文学表达与人物声音审校' },
+    };
+    expect(agentTrajectoryRole(event)).toBe('双语文学风格审校 Agent');
+    expect(agentTrajectoryTitle(event)).toContain('双语文学表达与人物声音审校');
+  });
+
+  it('batch completion clears every stage task from that batch', () => {
+    const started = ['chinese-literary-editing', 'style-review-full', 'accuracy-review'].map((stage, index) => ({
+      eventId: 110 + index, runId: 'run-1', type: 'stage.started',
+      createdAt: '2026-11-29T08:00:00.000Z',
+      payload: { stage, batchIndex: 2 },
+    }));
+    const completed = {
+      eventId: 120, runId: 'run-1', type: 'batch.completed',
+      createdAt: '2026-11-29T08:01:00.000Z',
+      payload: { batchIndex: 2, reviewStatus: 'completed' },
+    };
+    expect(computeAgentTrajectoryActiveTasks([...started, completed])).toEqual([]);
   });
 });

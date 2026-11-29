@@ -157,6 +157,23 @@ describe('config', () => {
       expect(config.documentCodeBuddyTaskProfiles.accuracyReview.thinkingMode).toBe('adaptive');
     });
 
+    it('adds the Chinese editorial profile without changing existing task-specific settings', async () => {
+      store['local:config'] = {
+        documentCodeBuddyTaskProfiles: {
+          accuracyReview: { ...DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES.accuracyReview, thinkingMode: 'enabled', effort: 'medium' },
+          styleReview: { ...DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES.styleReview, thinkingMode: 'adaptive', effort: 'xhigh' },
+        },
+      };
+      const config = await getConfig();
+      expect(config.documentCodeBuddyTaskProfiles.accuracyReview.thinkingMode).toBe('enabled');
+      expect(config.documentCodeBuddyTaskProfiles.accuracyReview.effort).toBe('medium');
+      expect(config.documentCodeBuddyTaskProfiles.styleReview.thinkingMode).toBe('adaptive');
+      expect(config.documentCodeBuddyTaskProfiles.styleReview.effort).toBe('xhigh');
+      expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.thinkingMode).toBe('adaptive');
+      expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.effort).toBe('high');
+      expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.model).toBe('deepseek-v4.1-flash');
+    });
+
     it('preserves an explicitly configured document source language', async () => {
       store['local:config'] = { sourceLang: 'en', documentSourceLang: 'fr' };
       const config = await getConfig();

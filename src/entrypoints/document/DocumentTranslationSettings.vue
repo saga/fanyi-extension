@@ -103,7 +103,7 @@
       <details class="strategy-settings task-profile-settings">
         <summary>按任务配置推理强度、缓存档位、备用模型与 Prompt</summary>
         <p class="muted small">
-          五个文档任务都可分别配置思考方式、推理强度与 Provider prompt cache 档位；初译默认启用思考、推理强度为 low，可按需改为自适应或不思考。
+          六个文档任务都可分别配置思考方式、推理强度与 Provider prompt cache 档位；初译默认启用思考、推理强度为 low，可按需改为自适应或不思考。
           缓存档位只影响 TTL，不会改变提示词或工具定义；前缀不稳定时，无论 long/short 都不会计费命中。
           这些设置直接对应 CodeBuddy SDK 的 query() 参数。
           对声明了多档 context window 的模型，额外显示本任务的上下文窗口档位；留空仍使用模型 defaultLength，不改变默认设置。
@@ -447,7 +447,8 @@ const config = ref<Config>({
 const codeBuddyTaskOptions: Array<{ key: DocumentCodeBuddyTaskKey; label: string; description: string }> = [
   { key: 'translation', label: '文档初译', description: '默认启用低强度思考，可按需改为自适应或不思考；重点处理语义歧义、人物语气和文学表达。' },
   { key: 'accuracyReview', label: '准确性 / 术语审校', description: '核对意义、事实、漏译、增译、否定、指代和专名一致性。' },
-  { key: 'styleReview', label: '人物声音 / 文风审校', description: '检查人物语气、叙述声音、语域、节奏与翻译腔。' },
+  { key: 'styleReview', label: '人物声音 / 文风审校', description: '检查人物语言差异、说话人归属、叙述声音、语域与文学节奏。' },
+  { key: 'chineseEditorial', label: '中文文学编辑', description: '只看中文译稿，处理语序、搭配、虚词、翻译腔和句子节奏；不判断原文准确性。' },
   { key: 'literaryAnalysis', label: '章节文学分析', description: '分析当前章节的人物画像、关系语言、锚点与书籍记忆。' },
   { key: 'contextGraph', label: '全书预处理 / Context Graph', description: '跨章节抽样，建立人物、实体、关系和叙述风格图谱。' },
 ];
