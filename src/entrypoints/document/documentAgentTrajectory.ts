@@ -126,7 +126,7 @@ export function agentTrajectoryRole(event: any): string {
   if (type.startsWith('context-graph.')) return '全书预处理';
   if (stage === 'chinese-literary-editing') return '中文文学编辑 Agent';
   if (stage === 'style-review-expression') return '文学表达审校 Agent';
-  if (stage === 'style-review-voice' || stage === 'style-review' || (type === 'stage.started' && /文风|声音/.test(String(event?.payload?.label || ''))) return '人物声音 / 叙述风格 Agent';
+  if (stage === 'style-review-voice' || stage === 'style-review' || (type === 'stage.started' && /文风|声音/.test(String(event?.payload?.label || '')))) return '人物声音 / 叙述风格 Agent';
   if (stage === 'accuracy-review' || stage === 'review' || type === 'review.context.ready') return '准确性 / 术语 Reviewer';
   if (stage === 'translate' || type.startsWith('batch.') || type === 'translation-brief.ready' ||
       type === 'translations.accepted' || type.startsWith('translation.context-')) return '翻译 Agent';
