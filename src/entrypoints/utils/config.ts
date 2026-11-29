@@ -10,7 +10,7 @@ export interface ShortcutConfig {
 
 export type Provider = 'deepseek' | 'cloudflare' | 'openrouter' | 'nvidia' | 'gemini' | 'opencode';
 export type LocalAgentProvider = 'workbuddy' | 'opencode';
-export type DocumentCodeBuddyTaskKey = 'translation' | 'accuracyReview' | 'styleReview' | 'literaryAnalysis' | 'contextGraph';
+export type DocumentCodeBuddyTaskKey = 'translation' | 'accuracyReview' | 'styleReview' | 'chineseEditorial' | 'literaryAnalysis' | 'contextGraph';
 export type DocumentCodeBuddyThinkingMode = 'disabled' | 'adaptive' | 'enabled';
 export type DocumentCodeBuddyEffort = 'low' | 'medium' | 'high' | 'xhigh';
 export type DocumentCodeBuddyPromptCacheRetention = 'short' | 'long';
@@ -42,12 +42,12 @@ export const DOCUMENT_REVIEW_STRENGTH_OPTIONS: ReadonlyArray<{
   {
     value: 'strong',
     label: '强',
-    hint: '文风审校 + 准确性审校，每批两次模型调用。最细，也最慢。',
+    hint: '中文目标语言：中文文学编辑、人物声音/叙述风格审校、准确性终审，每批三次模型调用；其他目标语言执行后两项，两次调用。',
   },
   {
     value: 'medium',
     label: '中',
-    hint: '每批一次合并双语审校，同时检查准确性、术语、人物声音与文风；短句和对白也会审校。',
+    hint: '每批先做独立的双语文学表达审校，再做准确性/术语终审，共两次模型调用；短句和对白也会审校。',
   },
   {
     value: 'weak',
@@ -167,6 +167,10 @@ export const DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES: DocumentCodeBuddyTaskProf
     systemPromptAppendix: '', userPromptTemplate: '',
   },
   styleReview: {
+    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
+    systemPromptAppendix: '', userPromptTemplate: '',
+  },
+  chineseEditorial: {
     model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
     systemPromptAppendix: '', userPromptTemplate: '',
   },
