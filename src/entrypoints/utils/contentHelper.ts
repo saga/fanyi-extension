@@ -1,4 +1,5 @@
 import { extractBlocks, isOverlayElement, type TextBlock } from './blockExtractor';
+import { assertUniqueBlockIds } from './blockIdGuard';
 import { buildChunks, type Chunk } from './chunkBuilder';
 import { detectArticleRoot, type ContentRoot } from './contentDetector';
 import { matchSiteRule } from '../../rules';
@@ -447,6 +448,7 @@ function extractBlocksWithinScope(
     match.setAttribute('data-fanyi-block-id', block.id);
     used.add(match);
   }
+  assertUniqueBlockIds(blocks, 'extractBlocksWithinScope');
   return blocks;
 }
 

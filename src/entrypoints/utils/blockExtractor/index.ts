@@ -21,6 +21,7 @@
 
 import { collectBlocks } from './walker';
 import type { TextBlock } from './types';
+import { assertUniqueBlockIds } from '../blockIdGuard';
 
 export type { TextBlock };
 
@@ -148,6 +149,7 @@ export function buildNodeMap(
   blocks: TextBlock[],
   root: Document
 ): Map<string, Node> {
+  assertUniqueBlockIds(blocks, 'buildNodeMap');
   const map = new Map<string, Node>();
   for (const block of blocks) {
     const node = findBlockNode(block, root);

@@ -1,8 +1,9 @@
 /**
  * PDF 文本层 → 段落的纯逻辑，供 pdf-reader 与测试复用。
  *
- * 双栏 PDF 的左右两栏会各自调用 linesToParagraphs；id 必须按调用方传入的
- * 偏移量递增，否则两栏都会生成 p3-0 / p3-1，译文按 id 回填时会互相串位。
+ * ID 由页级工厂分配，调用方拿不到「从几开始编号」这个参数。同一页的
+ * 左右两栏必须共享同一个工厂，否则两栏都会生成 p3-0，译文按 id 回填时
+ * 会互相串位（WP202623 / s.sunxiunan.com/article/217）。
  */
 
 export interface PdfParagraph {
@@ -11,6 +12,13 @@ export interface PdfParagraph {
   page: number;
   heading: boolean;
   translated?: string;
+}
+
+export type PdfParagraphIdFactory = () => string;
+
+export function createPdfParagraphIdFactory(page: number): PdfParagraphIdFactory {
+  let index = 0;
+  return () => `p${page}-${index++}`;
 }
 
 export function normalizePdfLine(text: string): string {
@@ -24,11 +32,11 @@ export function isLikelyPdfMath(text: string): boolean {
   return symbols >= 2 || (/[=<>]/.test(compact) && /[_^{}]/.test(compact));
 }
 
-/** idOffset 是本次调用之前同一页已经生成的段落数，由调用方累加。 */
+/** nextId 由调用方在「页」这一级创建，同一页的所有列共用。 */
 export function linesToPdfParagraphs(
   lines: string[],
   page: number,
-  idOffset = 0,
+  nextId: PdfParagraphIdFactory,
 ): PdfParagraph[] {
   const result: PdfParagraph[] = [];
   let buffer: string[] = [];
@@ -37,13 +45,13 @@ export function linesToPdfParagraphs(
     buffer = [];
     if (text.length < 18 || isLikelyPdfMath(text)) {
       if (text.length >= 4) {
-        result.push({ id: 'p' + page + '-' + (idOffset + result.length), text, page, heading: false });
+        result.push({ id: nextId(), text, page, heading: false });
       }
       return;
     }
     const heading = text.length < 115 && !/[.!?;:,]$/.test(text) &&
       (/^(\d+(\.\d+)*\s+)?[A-Z][A-Za-z0-9 ,:()/-]{2,}$/.test(text) || text === text.toUpperCase());
-    result.push({ id: 'p' + page + '-' + (idOffset + result.length), text, page, heading });
+    result.push({ id: nextId(), text, page, heading });
   };
   for (const line of lines) {
     if (!line) continue;
@@ -53,4 +61,15 @@ export function linesToPdfParagraphs(
   }
   if (buffer.length) flush();
   return result;
+}
+
+/**
+ * 一页多列的唯一入口：页级只创建一个 ID 工厂，调用方无法为每列重新编号。
+ */
+export function pdfColumnsToParagraphs(
+  columns: ReadonlyArray<ReadonlyArray<string>>,
+  page: number,
+): PdfParagraph[] {
+  const nextId = createPdfParagraphIdFactory(page);
+  return columns.flatMap((column) => linesToPdfParagraphs([...column], page, nextId));
 }

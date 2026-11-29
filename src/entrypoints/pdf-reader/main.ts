@@ -5,10 +5,11 @@ import { getConfig } from '../utils/config';
 import { detectLanguage } from '../utils/languageDetector';
 import { translateBlocksViaServer } from '../content/serverTranslation';
 import type { TextBlock } from '../utils/blockExtractor';
+import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import {
   isLikelyPdfMath,
-  linesToPdfParagraphs,
   normalizePdfLine,
+  pdfColumnsToParagraphs,
   type PdfParagraph,
 } from '../utils/pdfParagraphs';
 import { isPdfUrl } from '../utils/pdfSource';
@@ -104,17 +105,12 @@ async function extractPdf(url: string): Promise<void> {
         typeof (item as PdfTextItem).str === 'string' && !!(item as PdfTextItem).str.trim()
       ) as unknown as PdfTextItem[];
       const columns = splitColumns(items, viewport.width);
-      let columnOffset = 0;
-      const pageParagraphs = columns.flatMap((column) => {
-        const paragraphs = linesToPdfParagraphs(itemsToLines(column), pageNo, columnOffset);
-        columnOffset += paragraphs.length;
-        return paragraphs;
-      });
-      all.push(...pageParagraphs);
+      all.push(...pdfColumnsToParagraphs(columns.map(itemsToLines), pageNo));
       page.cleanup();
     }
     await pdf.cleanup();
     paragraphs = all.filter(item => item.text.length >= 4);
+    assertUniqueBlockIds(paragraphs, 'pdf-reader paragraphs');
     if (!paragraphs.length) throw new Error('PDF 没有可提取的文本；扫描版/OCR PDF 暂不支持。');
     renderPaper();
     status('已提取 '+paragraphs.length+' 个文本段落，共 '+pdf.numPages+' 页，开始翻译…');

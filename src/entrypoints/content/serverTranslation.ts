@@ -2,6 +2,7 @@ import browser from 'webextension-polyfill';
 import type { ProxyServerFetchResponse } from '../../types/messages';
 import { applyBlockTranslation } from '../utils/translationDisplay';
 import type { TextBlock } from '../utils/blockExtractor';
+import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import type { Config } from '../utils/config';
 
 import { logger } from '../../utils/logger';
@@ -456,6 +457,9 @@ export async function translateBlocksViaServer(
   onCacheWarning?: (message: string) => void,
 ): Promise<Map<string, string>> {
   if (!blocks.length) return new Map();
+  // HTML 里的 data-fanyi-block-id 与 blocks 数组共用同一份 id；
+  // 撞车必须在构造 HTML 之前拦下，否则服务端缓存和回填都会串位。
+  assertUniqueBlockIds(blocks, 'translateBlocksViaServer');
 
   let canonicalUrl: URL;
   try {
@@ -576,6 +580,7 @@ export async function translateViaServer(
   blocks: TextBlock[],
   nodeMap: Map<string, Node>,
 ): Promise<ServerApplyResult> {
+  assertUniqueBlockIds(blocks, 'translateViaServer');
   const serverUrl = getDefaultServerUrl(config);
   const url = window.location.href;
   // 服务端翻译使用的 LLM 提供方，直接复用本地 provider 配置
