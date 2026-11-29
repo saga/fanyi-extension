@@ -152,7 +152,8 @@ export function agentTrajectoryTitle(event: any): string {
     const reviewStatusLabels: Record<string, string> = {
       partial: '审校部分覆盖', failed: '准确性终审失败', timeout: '准确性终审超时',
     };
-    if (reviewStatusLabels[String(payload.reviewStatus || '')]) details.push(reviewStatusLabels[String(payload.reviewStatus)]);
+    const reviewStatusLabel = reviewStatusLabels[String(payload.reviewStatus || '')];
+    if (reviewStatusLabel) details.push(reviewStatusLabel);
     if (details.length) return '批次流程结束（' + details.join('；') + '）';
   }
   if (type === 'batch.translation.completed' && Array.isArray(payload.failedIds) && payload.failedIds.length) {
