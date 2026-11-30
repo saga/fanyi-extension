@@ -1,19 +1,6 @@
 <template>
   <div class="popup-container">
     <div class="settings">
-      <div v-if="!config.useLocalAgent" class="input-item">
-        <label>DeepSeek API Key</label>
-        <input
-          type="password"
-          v-model="config.deepseekApiKey"
-          placeholder="输入 DeepSeek API Key"
-          @input="onApiKeyChange"
-        />
-        <span v-if="apiStatus === 'checking'" class="status-text checking">验证中...</span>
-        <span v-else-if="apiStatus === 'ok'" class="status-text success">已配置</span>
-        <span v-else-if="apiStatus === 'fail'" class="status-text error">未配置或无效</span>
-      </div>
-
       <div class="lang-row">
         <div class="select-item">
           <label>源语言</label>
@@ -35,14 +22,6 @@
       </div>
 
       <div class="select-item">
-        <label>翻译类型</label>
-        <select v-model="config.translationMode" @change="saveConfig">
-          <option value="technical">科技/信息翻译</option>
-          <option value="literary">文学翻译</option>
-        </select>
-      </div>
-
-      <div class="select-item">
         <label>翻译文风</label>
         <select v-model="config.promptStyle" @change="saveConfig">
           <option value="default">通用自然翻译</option>
@@ -52,125 +31,148 @@
         </select>
       </div>
 
-      <label class="switch-item">
-        <input type="checkbox" v-model="config.useLocalAgent" @change="onLocalAgentToggle" />
-        <span>使用本机 Workbuddy/OpenCode 翻译</span>
-      </label>
-
-      <div
-        v-if="config.useLocalAgent && !localAgentAvailable"
-        class="local-agent-offline"
-        role="status"
-      >
-        <span>本机翻译模式仍已启用，但检测不到本机服务。不会自动切换到远程 Provider；服务启动后即可直接使用。</span>
-        <button type="button" class="server-toggle" @click="disableLocalAgent">关闭本机模式</button>
-      </div>
-
-      <div v-if="config.useLocalAgent" class="server-group local-agent-group">
-        <div class="select-item">
-          <label>本机 Agent</label>
-          <select v-model="config.localAgentProvider" @change="saveConfig">
-            <option value="workbuddy">Workbuddy / CodeBuddy SDK</option>
-            <option value="opencode">OpenCode CLI</option>
-          </select>
-        </div>
-        <div class="input-item">
-          <label>本机服务地址</label>
-          <input type="text" v-model="config.localAgentUrl" placeholder="http://127.0.0.1:8789" @change="saveConfig" />
-          <span v-if="!localAgentAvailable" class="hint-text">
-            当前未检测到服务。可以先在本页开启本机模式、填好地址，等服务启动后直接可用——不必先关掉再打开。
-          </span>
-        </div>
-        <div class="input-item">
-          <label>模型覆盖（可选）</label>
-          <input type="text" v-model="config.localAgentModel" placeholder="auto；或 OpenCode 的 provider/model" @change="saveConfig" />
-          <span class="hint-text">auto 优先使用本机服务环境变量；未设置时使用运行时默认模型。OpenCode 覆盖示例：openai/gpt-5.4；Workbuddy 填本机 SDK 模型 ID。</span>
-        </div>
-        <div class="input-item">
-          <label>本机服务 Token（可选）</label>
-          <input type="password" v-model="config.localAgentToken" placeholder="默认可留空；仅服务端配置 Token 时填写" @change="saveConfig" />
-        </div>
-        <button type="button" class="server-toggle" @click="checkApiKey">测试本机服务连接</button>
-        <span v-if="apiStatus === 'checking'" class="status-text checking">正在检查本机服务…</span>
-        <span v-else-if="apiStatus === 'ok'" class="status-text success">本机服务可连接</span>
-        <span v-else-if="apiStatus === 'fail'" class="status-text error">本机服务不可用，请检查地址、Token 和服务进程</span>
-        <span v-if="apiStatus === 'fail' && apiStatusDetail" class="hint-text">{{ apiStatusDetail }}</span>
-        <div class="local-paths">
-          <div class="local-paths-heading">
-            <strong>本机服务存储路径</strong>
-            <button type="button" class="server-toggle" @click="loadLocalAgentDiagnostics">刷新</button>
-          </div>
-          <p v-if="!localAgentAvailable" class="hint-text">服务离线，暂时无法读取实际路径；这里不会显示猜测的默认路径。</p>
-          <p v-else-if="localAgentDiagnosticsError" class="hint-text error">{{ localAgentDiagnosticsError }}</p>
-          <dl v-else-if="localAgentDiagnostics">
-            <template v-for="item in localAgentPathItems" :key="item.key">
-              <dt>{{ item.label }}</dt>
-              <dd><code>{{ item.value || '未配置' }}</code></dd>
-            </template>
-          </dl>
-          <p v-if="localAgentDiagnostics" class="hint-text">
-            正文存储：{{ localAgentDiagnostics.storage.storeContent ? '已启用（请求历史策略）' : '请求历史正文存储已关闭' }}。
-            项目原件是否保存请以各文档项目的原件状态为准；只有分段文本的项目不代表原始文件已归档。
-          </p>
-        </div>
-      </div>
-
-      <label class="switch-item">
-        <input type="checkbox" v-model="config.useServerTranslation" :disabled="config.useLocalAgent" @change="saveConfig" />
-        <span>通过远程服务翻译当前页面</span>
-      </label>
-      <label class="switch-item">
-        <input
-          type="checkbox"
-          v-model="config.mobileFloatingButtonEnabled"
-          @change="saveConfig"
-        />
-        <span>显示移动端网页悬浮翻译按钮</span>
-      </label>
-      <label class="switch-item quality-mode-item">
-        <input
-          type="checkbox"
-          v-model="config.webEnhancedQuality"
-          :disabled="config.useLocalAgent || !config.useServerTranslation"
-          @change="saveConfig"
-        />
-        <span>增强质量（增加少量网页上下文，不做额外审校）</span>
-      </label>
-      <span v-if="config.useLocalAgent" class="hint-text">本机 Provider 已启用，用于网页与选中文本翻译；EPUB/PDF 文档翻译在文档页单独配置。</span>
-
-      <div v-if="config.useServerTranslation" class="server-section">
+      <div class="server-section">
         <button
           type="button"
           class="server-toggle"
-          :aria-expanded="serverExpanded"
-          @click="serverExpanded = !serverExpanded"
+          :aria-expanded="moreExpanded"
+          @click="moreExpanded = !moreExpanded"
         >
-          <span>服务端翻译设置</span>
-          <span class="chevron" :class="{ open: serverExpanded }">▸</span>
+          <span>其它</span>
+          <span class="chevron" :class="{ open: moreExpanded }">▸</span>
         </button>
-        <div v-if="serverExpanded" class="server-group">
-          <div class="input-item">
-            <label>服务端翻译地址</label>
+        <div v-if="moreExpanded" class="server-group">
+          <div v-if="!config.useLocalAgent" class="input-item">
+            <label>DeepSeek API Key</label>
             <input
-              type="text"
-              v-model="config.serverUrl"
-              placeholder="https://s.sunxiunan.com/fanyi/page"
-              @input="onServerUrlChange"
+              type="password"
+              v-model="config.deepseekApiKey"
+              placeholder="输入 DeepSeek API Key"
+              @input="onApiKeyChange"
             />
-            <span class="hint-text">把当前页面发送到远程翻译</span>
+            <span v-if="apiStatus === 'checking'" class="status-text checking">验证中...</span>
+            <span v-else-if="apiStatus === 'ok'" class="status-text success">已配置</span>
+            <span v-else-if="apiStatus === 'fail'" class="status-text error">未配置或无效</span>
           </div>
 
           <div class="select-item">
-            <label>服务端翻译 Provider</label>
-            <select v-model="config.provider" @change="saveConfig">
-              <option value="deepseek">DeepSeek</option>
-              <option value="openrouter">OpenRouter</option>
-              <option value="nvidia">NVIDIA</option>
-              <option value="cloudflare">Cloudflare</option>
-              <option value="gemini">Gemini</option>
-              <option value="opencode">OpenCode</option>
+            <label>翻译类型</label>
+            <select v-model="config.translationMode" @change="saveConfig">
+              <option value="technical">科技/信息翻译</option>
+              <option value="literary">文学翻译</option>
             </select>
-            <span class="hint-text">选择服务端翻译使用的 LLM Provider</span>
+          </div>
+
+          <label class="switch-item">
+            <input type="checkbox" v-model="config.useLocalAgent" @change="onLocalAgentToggle" />
+            <span>使用本机 Workbuddy/OpenCode 翻译</span>
+          </label>
+
+          <div
+            v-if="config.useLocalAgent && !localAgentAvailable"
+            class="local-agent-offline"
+            role="status"
+          >
+            <span>本机翻译模式仍已启用，但检测不到本机服务。不会自动切换到远程 Provider；服务启动后即可直接使用。</span>
+            <button type="button" class="server-toggle" @click="disableLocalAgent">关闭本机模式</button>
+          </div>
+
+          <div v-if="config.useLocalAgent" class="server-group local-agent-group">
+            <div class="select-item">
+              <label>本机 Agent</label>
+              <select v-model="config.localAgentProvider" @change="saveConfig">
+                <option value="workbuddy">Workbuddy / CodeBuddy SDK</option>
+                <option value="opencode">OpenCode CLI</option>
+              </select>
+            </div>
+            <div class="input-item">
+              <label>本机服务地址</label>
+              <input type="text" v-model="config.localAgentUrl" placeholder="http://127.0.0.1:8789" @change="saveConfig" />
+              <span v-if="!localAgentAvailable" class="hint-text">
+                当前未检测到服务。可以先在本页开启本机模式、填好地址，等服务启动后直接可用——不必先关掉再打开。
+              </span>
+            </div>
+            <div class="input-item">
+              <label>模型覆盖（可选）</label>
+              <input type="text" v-model="config.localAgentModel" placeholder="auto；或 OpenCode 的 provider/model" @change="saveConfig" />
+              <span class="hint-text">auto 优先使用本机服务环境变量；未设置时使用运行时默认模型。OpenCode 覆盖示例：openai/gpt-5.4；Workbuddy 填本机 SDK 模型 ID。</span>
+            </div>
+            <div class="input-item">
+              <label>本机服务 Token（可选）</label>
+              <input type="password" v-model="config.localAgentToken" placeholder="默认可留空；仅服务端配置 Token 时填写" @change="saveConfig" />
+            </div>
+            <button type="button" class="server-toggle" @click="checkApiKey">测试本机服务连接</button>
+            <span v-if="apiStatus === 'checking'" class="status-text checking">正在检查本机服务…</span>
+            <span v-else-if="apiStatus === 'ok'" class="status-text success">本机服务可连接</span>
+            <span v-else-if="apiStatus === 'fail'" class="status-text error">本机服务不可用，请检查地址、Token 和服务进程</span>
+            <span v-if="apiStatus === 'fail' && apiStatusDetail" class="hint-text">{{ apiStatusDetail }}</span>
+            <div class="local-paths">
+              <div class="local-paths-heading">
+                <strong>本机服务存储路径</strong>
+                <button type="button" class="server-toggle" @click="loadLocalAgentDiagnostics">刷新</button>
+              </div>
+              <p v-if="!localAgentAvailable" class="hint-text">服务离线，暂时无法读取实际路径；这里不会显示猜测的默认路径。</p>
+              <p v-else-if="localAgentDiagnosticsError" class="hint-text error">{{ localAgentDiagnosticsError }}</p>
+              <dl v-else-if="localAgentDiagnostics">
+                <template v-for="item in localAgentPathItems" :key="item.key">
+                  <dt>{{ item.label }}</dt>
+                  <dd><code>{{ item.value || '未配置' }}</code></dd>
+                </template>
+              </dl>
+              <p v-if="localAgentDiagnostics" class="hint-text">
+                正文存储：{{ localAgentDiagnostics.storage.storeContent ? '已启用（请求历史策略）' : '请求历史正文存储已关闭' }}。
+                项目原件是否保存请以各文档项目的原件状态为准；只有分段文本的项目不代表原始文件已归档。
+              </p>
+            </div>
+          </div>
+
+          <label class="switch-item">
+            <input type="checkbox" v-model="config.useServerTranslation" :disabled="config.useLocalAgent" @change="saveConfig" />
+            <span>通过远程服务翻译当前页面</span>
+          </label>
+          <label class="switch-item">
+            <input
+              type="checkbox"
+              v-model="config.mobileFloatingButtonEnabled"
+              @change="saveConfig"
+            />
+            <span>显示移动端网页悬浮翻译按钮</span>
+          </label>
+          <label class="switch-item quality-mode-item">
+            <input
+              type="checkbox"
+              v-model="config.webEnhancedQuality"
+              :disabled="config.useLocalAgent || !config.useServerTranslation"
+              @change="saveConfig"
+            />
+            <span>增强质量（增加少量网页上下文，不做额外审校）</span>
+          </label>
+          <span v-if="config.useLocalAgent" class="hint-text">本机 Provider 已启用，用于网页与选中文本翻译；EPUB/PDF 文档翻译在文档页单独配置。</span>
+
+          <div v-if="config.useServerTranslation" class="server-group">
+            <div class="input-item">
+              <label>服务端翻译地址</label>
+              <input
+                type="text"
+                v-model="config.serverUrl"
+                placeholder="https://s.sunxiunan.com/fanyi/page"
+                @input="onServerUrlChange"
+              />
+              <span class="hint-text">把当前页面发送到远程翻译</span>
+            </div>
+
+            <div class="select-item">
+              <label>服务端翻译 Provider</label>
+              <select v-model="config.provider" @change="saveConfig">
+                <option value="deepseek">DeepSeek</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="nvidia">NVIDIA</option>
+                <option value="cloudflare">Cloudflare</option>
+                <option value="gemini">Gemini</option>
+                <option value="opencode">OpenCode</option>
+              </select>
+              <span class="hint-text">选择服务端翻译使用的 LLM Provider</span>
+            </div>
           </div>
         </div>
       </div>
@@ -240,8 +242,8 @@ const localAgentPathItems = computed(() => localAgentDiagnostics.value ? [
 ] : []);
 const cacheClearMessage = ref('');
 const saveOriginalMessage = ref('');
-/** 服务端翻译设置面板折叠状态（默认收起，保持 popup 紧凑）。 */
-const serverExpanded = ref(false);
+/** 「其它」折叠面板状态（默认收起，保持 popup 紧凑）。 */
+const moreExpanded = ref(false);
 let checkTimer: number | null = null;
 let serverUrlTimer: number | null = null;
 let healthPollTimer: number | null = null;
@@ -544,7 +546,7 @@ h2 {
   margin-top: 4px;
 }
 
-/* 服务端翻译设置折叠触发器：默认收起，点开才显示 server-group */
+/* 「其它」折叠触发器：默认收起，点开才显示高级设置 */
 .server-section {
   display: flex;
   flex-direction: column;
