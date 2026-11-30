@@ -520,7 +520,6 @@ h2 {
   cursor: pointer;
 }
 .quality-mode-item {
-  margin-left: 26px;
   font-size: 12px;
   color: #666;
 }
