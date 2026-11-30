@@ -1,7 +1,7 @@
 import browser from 'webextension-polyfill';
 import { prepareDocument, createOverlayHider, type OverlayHider } from '../utils/contentHelper';
 import { findPdfSource } from '../utils/pdfSource';
-import { hasContentIframe } from '../utils/embeddedFrame';
+import { hasContentIframe, shouldTranslateEmbeddedFrames } from '../utils/embeddedFrame';
 import { getDomainParkingPageMessage } from '../utils/domainParkingGuard';
 import { buildNodeMap } from '../utils/blockExtractor';
 import { buildChunks } from '../utils/chunkBuilder';
@@ -127,6 +127,24 @@ export function createTranslationController(
         showStatus('页面已翻译（如需重新翻译请先恢复原文）', 'success');
         setTimeout(hideStatus, 4000);
         return;
+      }
+
+      // 外壳页（HF Spaces 等）：正文全在跨域 iframe，顶层只有导航/计数文字。
+      // 必须在 prepareDocument 之前转交，否则顶层会抽出 "103" 这类无关块，
+      // 使 blocks.length === 0 的 iframe 兜底条件失效，子 frame 正文永远不翻译。
+      if (shouldTranslateEmbeddedFrames(document, ctx.isEmbeddedFrame)) {
+        showStatus('正在翻译嵌入内容…', 'loading');
+        try {
+          const response = await browser.runtime.sendMessage({
+            action: 'translateEmbeddedFrames',
+          }) as { success: boolean } | undefined;
+          if (response?.success) {
+            setTimeout(hideStatus, 5000);
+            return;
+          }
+        } catch (err) {
+          logger.warn('[ContentScript] Embedded frame translation relay failed:', err);
+        }
       }
 
       const config = await getConfig();

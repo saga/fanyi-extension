@@ -38,3 +38,33 @@ export function hasContentIframe(doc: Document = document): boolean {
   }
   return false;
 }
+
+/**
+ * Estimate the page's own readable text, ignoring script/style/svg and the
+ * iframe subtrees. A wrapper page such as an HF Space shell has only a few
+ * chars of chrome text even though the embedded document holds the article.
+ */
+export function hasOnlyShellText(doc: Document = document, maxChars = 200): boolean {
+  const body = doc.body;
+  if (!body) return true;
+  const clone = body.cloneNode(true) as HTMLElement;
+  clone
+    .querySelectorAll('script, style, noscript, svg, template, iframe, object, embed')
+    .forEach((el) => el.remove());
+  const text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+  return text.length <= maxChars;
+}
+
+/**
+ * A top-level wrapper whose real content lives in a large iframe should be
+ * delegated to the child frames before any DOM extraction. Extracting the
+ * shell first yields a handful of chrome blocks, which suppresses the
+ * empty-content fallback and leaves the embedded article untranslated.
+ */
+export function shouldTranslateEmbeddedFrames(
+  doc: Document = document,
+  isEmbeddedFrame = false,
+): boolean {
+  if (isEmbeddedFrame) return false;
+  return hasContentIframe(doc) && hasOnlyShellText(doc);
+}

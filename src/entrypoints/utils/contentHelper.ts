@@ -764,7 +764,9 @@ function findArticleRoot(doc: Document, pageUrlOverride?: string): ContentRoot {
     };
   }
 
-  logger.warn('[ContentHelper] All root candidates failed preflight; falling back to body.');
+  // Body fallback is an intentional last resort, not an error. Warn-level logs
+  // here are misleading on shell pages whose real content lives in an iframe.
+  logger.debug('[ContentHelper] All root candidates failed preflight; falling back to body.');
   return bodyCandidate;
 }
 

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { hasContentIframe } from '../entrypoints/utils/embeddedFrame';
+import {
+  hasContentIframe,
+  hasOnlyShellText,
+  shouldTranslateEmbeddedFrames,
+} from '../entrypoints/utils/embeddedFrame';
 
 function setHtml(html: string, size: { width: number; height: number } | null = { width: 1440, height: 900 }): void {
   document.body.innerHTML = html;
@@ -48,5 +52,36 @@ describe('hasContentIframe', () => {
   it('resolves relative iframe src against the document base', () => {
     setHtml('<iframe src="/space/app"></iframe>');
     expect(hasContentIframe(document)).toBe(true);
+  });
+});
+
+describe('shouldTranslateEmbeddedFrames', () => {
+  it('delegates an HF Space shell before extraction', () => {
+    setHtml(`
+      <header>dlouapre / looped-transformers Like 103</header>
+      <iframe src="https://dlouapre-looped-transformers.hf.space/?__theme=system"></iframe>
+      <script>var hugeInlineScript = "${'x'.repeat(2000)}";</script>
+    `);
+    expect(hasOnlyShellText(document)).toBe(true);
+    expect(shouldTranslateEmbeddedFrames(document, false)).toBe(true);
+  });
+
+  it('does not delegate an article that has its own body text', () => {
+    setHtml(`
+      <main>${'The article body is long enough to translate on its own. '.repeat(20)}</main>
+      <iframe src="https://example.org/related"></iframe>
+    `);
+    expect(hasOnlyShellText(document)).toBe(false);
+    expect(shouldTranslateEmbeddedFrames(document, false)).toBe(false);
+  });
+
+  it('never delegates from a child frame', () => {
+    setHtml('<iframe src="https://example.org/article"></iframe>');
+    expect(shouldTranslateEmbeddedFrames(document, true)).toBe(false);
+  });
+
+  it('does not delegate a shell without a large content iframe', () => {
+    setHtml('<header>dlouapre / looped-transformers</header>');
+    expect(shouldTranslateEmbeddedFrames(document, false)).toBe(false);
   });
 });
