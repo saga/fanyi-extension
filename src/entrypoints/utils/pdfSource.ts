@@ -64,7 +64,7 @@ export function isPdfDownloadUrl(value: string): boolean {
   if (params.get('dl') === '1') return true; // Dropbox-style force-download
   if (/download/i.test(params.get('rm') || '')) return true; // Box index.php?rm=...download...
   const path = parsed.pathname.replace(/\/+$/, '') || '/';
-  if (/\/(?:download|uc)$/i.test(path)) {
+  if (/download$/i.test(path) || /\/uc$/i.test(path)) {
     const fileKeys = ['id', 'resid', 'authkey', 'file_id', 'shared_name', 'surl', 'cid'];
     return fileKeys.some((key) => !!params.get(key));
   }

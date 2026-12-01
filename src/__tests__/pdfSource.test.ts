@@ -37,6 +37,14 @@ describe('isPdfDownloadUrl', () => {
   it('accepts binary download endpoints without a .pdf suffix', () => {
     expect(isPdfDownloadUrl('https://drive.google.com/uc?export=download&id=abc123')).toBe(true);
     expect(isPdfDownloadUrl('https://files.example.com/download?id=abc123')).toBe(true);
+    expect(isPdfDownloadUrl('https://app.box.com/index.php?rm=box_download_shared_file&file_id=f_1')).toBe(true);
+    expect(isPdfDownloadUrl('https://onedrive.live.com/download?resid=ABC%21123')).toBe(true);
+    expect(isPdfDownloadUrl('https://pan.baidu.com/disk/sharedownload?surl=abc123')).toBe(true);
+  });
+
+  it('accepts force-download links but not preview links', () => {
+    expect(isPdfDownloadUrl('https://www.dropbox.com/s/abc/report.pdf?dl=1')).toBe(true);
+    expect(isPdfDownloadUrl('https://www.dropbox.com/s/abc/report.pdf?dl=0')).toBe(false);
   });
 
   it('rejects viewer HTML and ordinary pages', () => {
@@ -131,6 +139,21 @@ describe('findPdfSource', () => {
     });
   });
 
+  it('resolves a OneDrive-style viewer shell to its download endpoint', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.title = 'report.pdf - OneDrive';
+    doc.body.innerHTML = '<iframe src="/view.aspx?resid=ABC!123"></iframe>';
+    const found = findPdfSource(
+      doc,
+      'https://onedrive.live.com/view.aspx?resid=ABC!123&authkey=!XYZ&ithint=file%2cpdf',
+    );
+    expect(found?.via).toBe('link');
+    const download = new URL(found!.url);
+    expect(download.pathname).toBe('/download');
+    expect(download.searchParams.get('resid')).toBe('ABC!123');
+    expect(download.searchParams.get('authkey')).toBe('!XYZ');
+  });
+
   it('does not hijack a non-PDF file viewer that shares the route shape', () => {
     const doc = document.implementation.createHTMLDocument();
     doc.title = 'Notes - Google Drive';
@@ -185,6 +208,7 @@ describe('PDF routing has no site hardcode', () => {
     );
     expect(popup).toContain('isPdfDownloadUrl(currentUrl)');
     expect(background).toContain('!isPdfDownloadUrl(message.url)');
+    expect(background).toContain("retryUrl.searchParams.set('dl', '1')");
     expect(translation).toContain('tryOpenPdfReaderForViewerShell()');
   });
 });
