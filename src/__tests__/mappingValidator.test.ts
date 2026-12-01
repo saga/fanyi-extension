@@ -83,6 +83,23 @@ describe('validateBlockMapping', () => {
     expect(verdict.reasons.join('; ')).toMatch(/原文为空/);
   });
 
+  // 回归：blog.jetbrains.com b12 — 51 EN → 10 CN（0.196），四舍五入显示 0.20 却被判 < 0.2。
+  it('does NOT flag a boundary ratio that differs from the threshold by one character', () => {
+    const verdict = validateBlockMapping(
+      'From generating code to shipping softwareCopy head section',
+      '从生成代码到交付软件'
+    );
+    expect(verdict.origChars).toBe(51);
+    expect(verdict.transChars).toBe(10);
+    expect(verdict.suspect).toBe(false);
+  });
+
+  it('still flags severe truncation far below the short-ratio boundary', () => {
+    const verdict = validateBlockMapping('channel global capital into railway infrastructure share', '通过新兴的');
+    expect(verdict.suspect).toBe(true);
+    expect(verdict.reasons.join('; ')).toMatch(/译文过短/);
+  });
+
   it('respects custom options (stricter bounds)', () => {
     const verdict = validateBlockMapping(
       'short text here',

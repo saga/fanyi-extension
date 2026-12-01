@@ -156,8 +156,13 @@ export function validateBlockMapping(
     if (charRatio > maxCharRatio) {
       reasons.push(`译文过长：字符比 ${charRatio.toFixed(2)} > ${maxCharRatio}`);
     }
-    if (origChars > minOrigForShort && charRatio < minCharRatio) {
-      reasons.push(`译文过短：字符比 ${charRatio.toFixed(2)} < ${minCharRatio}`);
+    // 字符数是整数，而阈值是比例：原文 51 字符时 0.2×51=10.2，
+    // 10 个字符（0.196）已经是最近的合法下界，再要求严格 <0.2
+    // 等于要求 11 个字符，属于边界误报。允许 1 字符容差；真正的
+    // 截断（0.08 / 0.07）仍会触发。
+    const shortThresholdChars = Math.ceil(minCharRatio * origChars) - 1;
+    if (origChars > minOrigForShort && transChars < shortThresholdChars) {
+      reasons.push(`译文过短：字符比 ${charRatio.toFixed(3)} < ${minCharRatio}`);
     }
   }
 
