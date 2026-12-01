@@ -198,7 +198,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
 import { isLocalAgentServiceAvailable } from '@/entrypoints/utils/localAgentHealth';
 import { openSidePanel } from '@/entrypoints/utils/sidePanel';
-import { isPdfUrl } from '@/entrypoints/utils/pdfSource';
+import { isPdfDownloadUrl, isPdfUrl } from '@/entrypoints/utils/pdfSource';
 
 const config = ref<Config>({
   sourceLang: 'auto',
@@ -376,7 +376,7 @@ async function triggerTranslate() {
   // PDF 阅读器不再限定 arXiv：直接 PDF URL，或「HTML 外壳 + PDF iframe/embed」
   // 都由内容脚本挖掘出真实 PDF 地址后切换阅读器。浏览器原生 viewer 里没有
   // 可翻译 DOM，普通整页翻译必然得到 "No translatable content found"。
-  let pdfUrl: string | null = isPdfUrl(currentUrl) ? currentUrl : null;
+  let pdfUrl: string | null = isPdfUrl(currentUrl) || isPdfDownloadUrl(currentUrl) ? currentUrl : null;
   if (!pdfUrl) {
     try {
       const relayed = await browser.runtime.sendMessage({

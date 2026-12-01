@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findPdfSource, isPdfUrl } from '../entrypoints/utils/pdfSource';
+import {
+  findPdfSource,
+  isPdfDownloadUrl,
+  isPdfUrl,
+  isPdfViewerShell,
+} from '../entrypoints/utils/pdfSource';
 
 // Vitest runs with the repo as cwd.
 const repoRoot = process.cwd();
@@ -25,6 +30,18 @@ describe('isPdfUrl', () => {
     expect(isPdfUrl('https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=11679527')).toBe(false);
     expect(isPdfUrl('https://example.org/pdf/index.html')).toBe(false);
     expect(isPdfUrl('chrome-extension://abc/index.html')).toBe(false);
+  });
+});
+
+describe('isPdfDownloadUrl', () => {
+  it('accepts binary download endpoints without a .pdf suffix', () => {
+    expect(isPdfDownloadUrl('https://drive.google.com/uc?export=download&id=abc123')).toBe(true);
+    expect(isPdfDownloadUrl('https://files.example.com/download?id=abc123')).toBe(true);
+  });
+
+  it('rejects viewer HTML and ordinary pages', () => {
+    expect(isPdfDownloadUrl('https://drive.google.com/file/d/abc123/view')).toBe(false);
+    expect(isPdfDownloadUrl('https://example.com/article')).toBe(false);
   });
 });
 
@@ -99,6 +116,36 @@ describe('findPdfSource', () => {
     doc.body.innerHTML = '<p>Hello world</p><iframe src="/related.html"></iframe>';
     expect(findPdfSource(doc, 'https://example.org/article')).toBeNull();
   });
+
+  it('resolves a PDF viewer shell to the file download endpoint', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.title = 'report.pdf - Google Drive';
+    doc.body.innerHTML = '<iframe src="/file/d/abc123/preview"></iframe>';
+    expect(isPdfViewerShell(doc)).toBe(true);
+    expect(findPdfSource(
+      doc,
+      'https://drive.google.com/file/d/abc123/view?submissionGuid=56e15868',
+    )).toEqual({
+      url: 'https://drive.google.com/uc?export=download&id=abc123',
+      via: 'link',
+    });
+  });
+
+  it('does not hijack a non-PDF file viewer that shares the route shape', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.title = 'Notes - Google Drive';
+    doc.body.innerHTML = '<iframe src="/file/d/abc123/preview"></iframe>';
+    expect(isPdfViewerShell(doc)).toBe(false);
+    expect(findPdfSource(doc, 'https://drive.google.com/file/d/abc123/view')).toBeNull();
+  });
+
+  it('accepts a direct download endpoint as the PDF source itself', () => {
+    const doc = document.implementation.createHTMLDocument();
+    expect(findPdfSource(doc, 'https://drive.google.com/uc?export=download&id=abc123')).toEqual({
+      url: 'https://drive.google.com/uc?export=download&id=abc123',
+      via: 'self',
+    });
+  });
 });
 
 describe('PDF routing has no site hardcode', () => {
@@ -120,5 +167,24 @@ describe('PDF routing has no site hardcode', () => {
     expect(reader).not.toContain('isArxivPdfUrl');
     expect(reader).toContain("action: 'fetchPdfBinary'");
     expect(reader).toContain('isPdfUrl(url)');
+    expect(reader).toContain('!isPdfDownloadUrl(url)');
+  });
+
+  it('routes viewer shells to the reader before DOM translation or iframe fallback', () => {
+    const popup = fs.readFileSync(
+      path.join(repoRoot, 'src/entrypoints/popup/App.vue'),
+      'utf-8',
+    );
+    const background = fs.readFileSync(
+      path.join(repoRoot, 'src/entrypoints/background.ts'),
+      'utf-8',
+    );
+    const translation = fs.readFileSync(
+      path.join(repoRoot, 'src/entrypoints/content/translation.ts'),
+      'utf-8',
+    );
+    expect(popup).toContain('isPdfDownloadUrl(currentUrl)');
+    expect(background).toContain('!isPdfDownloadUrl(message.url)');
+    expect(translation).toContain('tryOpenPdfReaderForViewerShell()');
   });
 });

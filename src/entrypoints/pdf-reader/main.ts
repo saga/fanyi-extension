@@ -12,7 +12,7 @@ import {
   pdfColumnsToParagraphs,
   type PdfParagraph,
 } from '../utils/pdfParagraphs';
-import { isPdfUrl } from '../utils/pdfSource';
+import { isPdfDownloadUrl, isPdfUrl } from '../utils/pdfSource';
 import type { FetchPdfBinaryResponse, TranslateChunkMessage, TranslateChunkResponse } from '../../types/messages';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -84,7 +84,7 @@ function itemsToLines(items: PdfTextItem[]): string[] {
 }
 
 async function extractPdf(url: string): Promise<void> {
-  if (!isPdfUrl(url)) throw new Error('不是有效的 HTTP(S) PDF 地址。');
+  if (!isPdfUrl(url) && !isPdfDownloadUrl(url)) throw new Error('不是有效的 HTTP(S) PDF 地址。');
   status('正在下载并解析 PDF…');
   const { data, fileName } = await downloadPdf(url);
   const loadingTask = pdfjs.getDocument({ data, url });

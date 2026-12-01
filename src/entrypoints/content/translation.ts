@@ -1,6 +1,6 @@
 import browser from 'webextension-polyfill';
 import { prepareDocument, createOverlayHider, type OverlayHider } from '../utils/contentHelper';
-import { findPdfSource } from '../utils/pdfSource';
+import { findPdfSource, isPdfViewerShell, type PdfSource } from '../utils/pdfSource';
 import { hasContentIframe, shouldTranslateEmbeddedFrames } from '../utils/embeddedFrame';
 import { getDomainParkingPageMessage } from '../utils/domainParkingGuard';
 import { buildNodeMap } from '../utils/blockExtractor';
@@ -66,9 +66,7 @@ function isEmptyContentError(error: unknown): boolean {
  * Try to recover from "No translatable content found" by mining iframes/embeds.
  * Returns true when the tab is being replaced with the PDF reader.
  */
-async function tryOpenPdfReaderForEmptyPage(error: unknown): Promise<boolean> {
-  if (!isEmptyContentError(error)) return false;
-  const source = findPdfSource(document, window.location.href);
+async function openPdfReaderForSource(source: PdfSource | null): Promise<boolean> {
   if (!source) return false;
   try {
     const response = (await browser.runtime.sendMessage({
@@ -84,6 +82,21 @@ async function tryOpenPdfReaderForEmptyPage(error: unknown): Promise<boolean> {
     logger.warn('[PdfReader] openPdfReader threw:', err);
     return false;
   }
+}
+
+async function tryOpenPdfReaderForEmptyPage(error: unknown): Promise<boolean> {
+  if (!isEmptyContentError(error)) return false;
+  return openPdfReaderForSource(findPdfSource(document, window.location.href));
+}
+
+/**
+ * PDF viewer shells (e.g. a hosted `report.pdf` in a document viewer) expose
+ * only toolbar text. Route them to the reader before the iframe-shell fallback,
+ * which would otherwise translate viewer chrome / PDF.js text layers as a page.
+ */
+async function tryOpenPdfReaderForViewerShell(): Promise<boolean> {
+  if (!isPdfViewerShell(document)) return false;
+  return openPdfReaderForSource(findPdfSource(document, window.location.href));
 }
 
 // ============================================================
@@ -126,6 +139,13 @@ export function createTranslationController(
       if (isTranslatedState || isPageTranslated()) {
         showStatus('页面已翻译（如需重新翻译请先恢复原文）', 'success');
         setTimeout(hideStatus, 4000);
+        return;
+      }
+
+      // PDF viewer shell: route to the reader before DOM extraction or
+      // iframe fallback, so toolbar text is never treated as page content.
+      if (!ctx.isEmbeddedFrame && await tryOpenPdfReaderForViewerShell()) {
+        showStatus('已找到 PDF，正在打开阅读器…', 'success');
         return;
       }
 

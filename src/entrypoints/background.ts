@@ -42,7 +42,7 @@ import type {
   TranslateEmbeddedFramesResponse,
   PageContext,
 } from '../types/messages';
-import { isPdfUrl } from './utils/pdfSource';
+import { isPdfDownloadUrl, isPdfUrl } from './utils/pdfSource';
 import { MAX_CSS_SHEET_BYTES } from './utils/cssSnapshotLimits';
 import { buildChatSystem, chatStream, type ChatMessage } from './service/chat';
 import { validateChatApiSettings } from './service/chatApi';
@@ -565,7 +565,7 @@ export default defineBackground({
       sender: browser.Runtime.MessageSender,
       sendResponse: (response: OpenPdfReaderResponse) => void,
     ): Promise<void> {
-      if (!isPdfUrl(message.url)) {
+      if (!isPdfUrl(message.url) && !isPdfDownloadUrl(message.url)) {
         sendResponse({ success: false, error: 'Not a PDF URL' });
         return;
       }
@@ -606,11 +606,42 @@ export default defineBackground({
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30000);
       try {
-        const response = await fetch(url.href, {
+        let response = await fetch(url.href, {
           signal: controller.signal,
           credentials: 'include',
           redirect: 'follow',
         });
+        // File hosts often return HTML instead of bytes: Drive's "confirm
+        // download" interstitial, Dropbox's `dl=0` preview page, etc. Retry
+        // with the host's force-download switch before handing HTML to pdf.js.
+        if (/text\/html/i.test(response.headers.get('content-type') || '')) {
+          const html = await response.text();
+          const retryUrl = new URL(url.href);
+          let canRetry = false;
+
+          if (retryUrl.searchParams.get('dl') === '0') {
+            retryUrl.searchParams.set('dl', '1');
+            canRetry = true;
+          } else if (isPdfDownloadUrl(url.href)) {
+            const confirm = /(?:[?&]|&amp;)confirm=([^&"'\s]+)/i.exec(html)?.[1];
+            if (confirm) {
+              const uuid = /(?:[?&]|&amp;)uuid=([^&"'\s]+)/i.exec(html)?.[1];
+              retryUrl.searchParams.set('confirm', decodeURIComponent(confirm));
+              if (uuid) retryUrl.searchParams.set('uuid', decodeURIComponent(uuid));
+              canRetry = true;
+            }
+          }
+
+          if (!canRetry) {
+            sendResponse({ success: false, error: 'PDF download returned an HTML page instead of the file' });
+            return;
+          }
+          response = await fetch(retryUrl.href, {
+            signal: controller.signal,
+            credentials: 'include',
+            redirect: 'follow',
+          });
+        }
         const declared = Number(response.headers.get('content-length') || 0);
         if (declared > MAX_PDF_BYTES) {
           sendResponse({ success: false, error: `PDF exceeds ${MAX_PDF_BYTES} byte limit` });
