@@ -25,6 +25,7 @@ import {
   hasTranslateBlockClass,
   isAdBySize,
   isAdIframe,
+  isAccessGateElement,
   isContentEditable,
   isCookieBannerByText,
   isContentAside,
@@ -182,10 +183,16 @@ function acceptWalkerNode(
     return NodeFilter.FILTER_REJECT;
   }
 
-  // 0.5) 弹窗 / overlay / cookie banner：直接标记移除并拒绝整棵子树。
-  // 这些元素不是页面内容，会遮挡正文，必须在 walker 最前面处理。
+  // 0.5) 访问门禁只排除翻译候选，不隐藏、不修改网站 DOM。
+  if (isAccessGateElement(el)) {
+    rejectedCache.add(el);
+    counters.rejected++;
+    return NodeFilter.FILTER_REJECT;
+  }
+
+  // 弹窗 / overlay / cookie banner 只参与内容过滤；实际页面隐藏由有生命周期管理的
+  // OverlayHider 处理，TreeWalker 不再直接修改真实 DOM。
   if (isOverlayElement(el)) {
-    el.setAttribute('data-fanyi-remove', 'true');
     rejectedCache.add(el);
     counters.rejected++;
     return NodeFilter.FILTER_REJECT;
