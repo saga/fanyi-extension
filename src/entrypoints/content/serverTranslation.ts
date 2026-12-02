@@ -27,6 +27,27 @@ export class ServerTranslationError extends Error {
 // 超过此阈值时只做轻量压缩，不作为请求大小上限。最终请求大小由部署平台决定。
 const REDUCE_LARGE_HTML_THRESHOLD_BYTES = 4_000_000;
 
+const JAVASCRIPT_MIME_TYPES = new Set([
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+]);
+
+/** JSON、JSON-LD、importmap 等数据脚本不是可执行 JS，必须保留在快照中。 */
+function isExecutableScript(script: HTMLScriptElement): boolean {
+  const type = (script.getAttribute('type') || '').trim().toLowerCase();
+  if (!type || type === 'module') return true;
+  const mimeType = type.split(';', 1)[0]?.trim() || '';
+  return JAVASCRIPT_MIME_TYPES.has(mimeType) || /^text\\/javascript\\d+(?:\\.\\d+)?$/.test(mimeType);
+}
+
 /** 扩展端注入到 DOM 的 UI 选择器，发送 HTML 前需要移除。 */
 const EXTENSION_UI_SELECTORS = [
   '.fanyi-status-overlay',
@@ -109,16 +130,18 @@ export async function prepareHtmlForServer(): Promise<string> {
   const fullHtmlBytes = utf8ByteLength(fullHtml);
 
   // 4 MB 只是压缩非正文资源的触发阈值，不是请求上限。
-  // 小页面保持原样；大页面会优先移除脚本和预加载提示，以减少无助于服务端翻译的字节数。
+  // 大页面只移除可执行 JS 和预加载提示；保留 JSON/JSON-LD/Next/Nuxt 数据岛。
   // 绝不截断 HTML，也不删除 head/style 或 data-fanyi-block-id；压缩后仍然很大时照常发送。
   if (fullHtmlBytes <= REDUCE_LARGE_HTML_THRESHOLD_BYTES) return fullHtml;
 
   logger.warn(
     '[ServerTranslation] Large HTML payload (' +
       fullHtmlBytes +
-      ' UTF-8 bytes); removing scripts and preload hints, without truncating the document.',
+      ' UTF-8 bytes); removing executable scripts and preload hints, without truncating the document.',
   );
-  clone.querySelectorAll('script').forEach((node) => node.remove());
+  clone.querySelectorAll('script').forEach((node) => {
+    if (isExecutableScript(node as HTMLScriptElement)) node.remove();
+  });
   clone.querySelectorAll(
     'link[rel~="preload"], link[rel~="prefetch"], link[rel~="modulepreload"]',
   ).forEach((node) => node.remove());
