@@ -720,8 +720,8 @@ const OVERLAY_PATTERNS = [
 
   // 通知类名称必须同时具备弹层语义，不能把 notification-center / subscribers-count
   // 这类正常页面组件当作遮罩。
-  { classPattern: /(?:push[-_\\s]?notification|browser[-_\\s]?notification|notifications?|subscribers?)(?:[-_\\s]+[\\w-]+){0,2}[-_\\s]+(?:popup|modal|overlay|prompt|banner|dialog)(?:$|[-_\\s])/i },
-  { idPattern: /(?:push[-_\\s]?notification|browser[-_\\s]?notification|notifications?|subscribers?)(?:[-_\\s]+[\\w-]+){0,2}[-_\\s]+(?:popup|modal|overlay|prompt|banner|dialog)(?:$|[-_\\s])/i },
+  { classPattern: /(?:push[-_\s]?notification|browser[-_\s]?notification|notifications?|subscribers?)(?:[-_\s]+[\w-]+){0,2}[-_\s]+(?:popup|modal|overlay|prompt|banner|dialog)(?:$|[-_\s])/i },
+  { idPattern: /(?:push[-_\s]?notification|browser[-_\s]?notification|notifications?|subscribers?)(?:[-_\s]+[\w-]+){0,2}[-_\s]+(?:popup|modal|overlay|prompt|banner|dialog)(?:$|[-_\s])/i },
   { role: 'alertdialog' },
 
   // Poptins 等营销弹窗 / 全屏通知层（poptins.com）。MIT Sloan 等站点集成，
@@ -821,7 +821,7 @@ export function isLowPriorityElement(el: Element): boolean {
  * 页面数据岛读取受限正文，不会尝试改变网站的访问状态。
  */
 const ACCESS_GATE_PATTERN =
-  /(?:^|[^a-z])(?:paywall|metered[-_\\s]?(?:access|content)|subscriber[-_\\s]?(?:only|popup|modal|gate|required)|members?[-_\\s]?(?:only|popup|modal|gate|required)|subscription[-_\\s]?(?:gate|wall|required|popup|modal)|premium[-_\\s]?(?:gate|content)|content[-_\\s]?gate|paid[-_\\s]?members?[-_\\s]?only)(?:$|[^a-z])/i;
+  /(?:^|[^a-z])(?:paywall|metered[-_\s]?(?:access|content)|subscriber[-_\s]?(?:only|popup|modal|gate|required)|members?[-_\s]?(?:only|popup|modal|gate|required)|subscription[-_\s]?(?:gate|wall|required|popup|modal)|premium[-_\s]?(?:gate|content)|content[-_\s]?gate|paid[-_\s]?members?[-_\s]?only)(?:$|[^a-z])/i;
 
 const ACCESS_GATE_VALUES = /^(?:true|1|paid|subscriber|subscribers|member|members|premium|restricted|metered|locked|required)$/i;
 
