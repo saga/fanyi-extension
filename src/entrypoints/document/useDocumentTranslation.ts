@@ -277,27 +277,8 @@ interface LiteraryStatus {
   diagnostics: LiteraryDiagnosticEvent[];
 }
 
-/** 从长章中均匀抽样；分析请求有界，书籍全文不会送进单个请求。 */
-function selectLiteraryChapterSample(segments: DocumentSegment[]): DocumentSegment[] {
-  const valid = segments.filter((segment) => segment.text.trim());
-  if (valid.length <= 24) return valid.map((segment) => ({ ...segment, text: segment.text.slice(0, 900) }));
-  const selected = new Map<number, DocumentSegment>();
-  for (let i = 0; i < valid.length; i++) {
-    if (valid[i]?.kind === 'heading') selected.set(i, valid[i]!);
-  }
-  const slots = Math.max(0, 24 - selected.size);
-  for (let i = 0; i < slots; i++) {
-    const index = Math.round((i + 0.5) * (valid.length - 1) / Math.max(slots, 1));
-    selected.set(index, valid[index]!);
-  }
-  return Array.from(selected.entries())
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, 24)
-    .map(([, segment]) => ({ ...segment, text: segment.text.slice(0, 900) }));
-}
-
 /**
- * 章节/上下文单元的稳定键。EPUB 以章节路径为主，缺少章节标题的 PDF 每 8 页合成一个分析窗口。
+ * 章节/上下文单元的稳定键。EPUB 以章节路径为主，缺少章节标题的 PDF 每 8 页合成一个工作单元。
  */
 function literaryChapterKey(segment: DocumentSegment, enabled: boolean, format?: string): string {
   if (!enabled) return '';
@@ -308,101 +289,6 @@ function literaryChapterKey(segment: DocumentSegment, enabled: boolean, format?:
     return 'PDF 第 ' + firstPage + '-' + (firstPage + 7) + ' 页';
   }
   return segment.page ? 'PDF 第 ' + segment.page + ' 页' : '正文';
-}
-
-/**
- * 全书预分析采用跨章节均匀抽样，不把全文送进一个请求。
- * 先保证目录中不同章节都有代表，再填充额外段落；后续每章仍会按需增补新实体。
- */
-function selectLiteraryBookSample(segments: DocumentSegment[], format?: string) {
-  const valid = segments.filter((segment) => segment.text.trim());
-  const groups = new Map<string, Array<{ segment: DocumentSegment; index: number }>>();
-  valid.forEach((segment, index) => {
-    const key = literaryChapterKey(segment, true, format);
-    const group = groups.get(key) ?? [];
-    group.push({ segment, index });
-    groups.set(key, group);
-  });
-
-  const orderedGroups = Array.from(groups.values());
-  const selected = new Map<number, DocumentSegment>();
-  const addRepresentative = (group: Array<{ segment: DocumentSegment; index: number }>) => {
-    const item = group.find((entry) => entry.segment.kind === 'heading') ?? group[0];
-    if (item) selected.set(item.index, item.segment);
-  };
-
-  // 书里章节多于可用 slot 时，均匀取样而不是只分析开头的章节。
-  if (orderedGroups.length >= 24) {
-    for (let i = 0; i < 24; i++) {
-      const groupIndex = Math.round((i + 0.5) * (orderedGroups.length - 1) / 24);
-      const group = orderedGroups[groupIndex];
-      if (group) addRepresentative(group);
-    }
-  } else {
-    for (const group of orderedGroups) addRepresentative(group);
-    const slots = Math.max(0, 24 - selected.size);
-    for (let i = 0; i < slots; i++) {
-      const index = Math.round((i + 0.5) * (valid.length - 1) / Math.max(slots, 1));
-      if (valid[index]) selected.set(index, valid[index]!);
-    }
-  }
-
-  return Array.from(selected.entries())
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, 24)
-    .map(([, segment]) => ({ ...segment, text: segment.text.slice(0, 900) }));
-}
-
-async function analyzeLiteraryChapterViaLocalAgent(
-  chapterTitle: string,
-  segments: DocumentSegment[],
-  options: TranslateOptions,
-  memory: LiteraryBookMemory | undefined,
-  runId: number,
-  isCurrentRun: (runId: number) => boolean,
-): Promise<{ memory: LiteraryBookMemory; analyzed: boolean; warning?: string } | null> {
-  const sampled = selectLiteraryChapterSample(segments);
-  if (!sampled.length) return { memory: memory ?? createEmptyLiteraryMemory(), analyzed: false, warning: '当前内容没有足够的正文片段供实体分析' };
-  if (!options.useLocalAgent) {
-    throw new Error('文学书籍模式需要启用本机 Local Agent；云端只支持单次片段翻译，不提供全书记忆或独立审校。');
-  }
-  const endpoint = resolveLocalAgentEndpoint(options.localAgentUrl, '/api/translate/document/literary/analyze');
-  const provider = options.localAgentProvider || 'workbuddy';
-  const response = await fetchJsonWithTimeout(endpoint, {
-    method: 'POST',
-    headers: requestHeaders(options),
-    body: JSON.stringify({
-      chapterTitle,
-      segments: sampled.map((segment) => ({
-        id: segment.id, text: segment.text, kind: segment.kind, contextPath: segment.contextPath,
-      })),
-      memory,
-      source: options.sourceLang,
-      target: options.targetLang,
-      glossary: undefined,
-      promptStyle: options.promptStyle,
-      translationMode: 'literary',
-      documentSessionId: options.documentSessionId,
-      taskProfiles: options.codeBuddyTaskProfiles,
-      provider,
-      runtime: options.localAgentProvider || 'workbuddy',
-      model: options.localAgentModel || 'auto',
-    }),
-  }, '书籍实体分析');
-  let data: { memory?: unknown; analyzed?: unknown; warning?: unknown; error?: string; requestId?: string };
-  try { data = await response.json() as typeof data; }
-  catch { throw new Error('书籍实体分析接口返回了无法解析的响应'); }
-  if (!isCurrentRun(runId)) return null;
-  if (!response.ok) {
-    const message = data.error || ('书籍实体分析失败：HTTP ' + response.status);
-    const requestId = data.requestId ? ' (本机 request ID: ' + data.requestId + ')' : '';
-    throw new Error(message + requestId);
-  }
-  return {
-    memory: mergeLiteraryMemory(memory, autoConfirmLiteraryMemory(data.memory, segments.map((segment) => ({ id: segment.id, text: segment.text })))),
-    analyzed: data.analyzed === true,
-    ...(typeof data.warning === 'string' && data.warning ? { warning: data.warning } : {}),
-  };
 }
 
 async function reviewLiteraryBatchViaLocalAgent(
@@ -422,7 +308,7 @@ async function reviewLiteraryBatchViaLocalAgent(
   });
   if (!candidates.length) return { translations: new Map(), findings: [] };
   if (!options.useLocalAgent) {
-    throw new Error('文学书籍模式需要启用本机 Local Agent；云端只支持单次片段翻译，不提供全书记忆或独立审校。');
+    throw new Error('文学书籍模式必须启用本机 Local Agent Workspace；非本机文档翻译不支持项目级文学工作流。');
   }
   const endpoint = resolveLocalAgentEndpoint(options.localAgentUrl, '/api/translate/document/literary/review');
   const provider = options.localAgentProvider || 'workbuddy';
@@ -546,7 +432,7 @@ export interface DocumentTranslateState {
   /** 本次 run 实际推进的批数（文学模式是单章批数，不是全书 total）。 */
   workTotal: number;
   workDone: number;
-  /** 当前阶段（实体分析中/翻译中/审校中），仅 running 时有意义，方便定位慢在哪一步。 */
+  /** 当前阶段（翻译中/审校中），仅 running 时有意义，方便定位慢在哪一步。 */
   workStage: string;
   /**
    * 正在被翻译的 segmentId 集合（并发同时在跑的批）。
@@ -588,13 +474,12 @@ export function useDocumentTranslation() {
     activeSegmentIds: new Set(),
   });
 
-  // 文学记忆属于当前阅读会话，继续/重试保留；切换文档时重置。
+  // 兼容模式下的 LiteraryMemory 继续/重试保留；切换文档时重置。
   const literaryMemory = ref<LiteraryBookMemory>(createEmptyLiteraryMemory());
   const literaryStatus = ref<LiteraryStatus>({
     enabled: false, bookProfileReady: false, chapterTitle: '', analyzedChapters: 0, reviewedSegments: 0,
     warnings: [], reviewFindings: [], diagnostics: [],
   });
-  let analyzedChapterKeys = new Set<string>();
 
   // 每次运行有独立 generation；停止或启动新任务时递增，丢弃旧请求的迟到结果。
   let generation = 0;
@@ -649,7 +534,8 @@ export function useDocumentTranslation() {
       error: state.value.error,
       literaryMemory: JSON.parse(JSON.stringify(literaryMemory.value)) as LiteraryBookMemory,
       literaryStatus: JSON.parse(JSON.stringify(literaryStatus.value)) as LiteraryStatus,
-      analyzedChapterKeys: [...analyzedChapterKeys],
+      // Legacy snapshot field retained empty; old analysis state is no longer restored or consumed.
+      analyzedChapterKeys: [],
       lastRunSegmentIds: [...lastRunSegmentIds],
     };
   }
@@ -657,11 +543,6 @@ export function useDocumentTranslation() {
   /** 刷新后恢复文档状态。running 一律恢复为 false，避免 UI 显示一个实际不存在的请求。 */
   function restoreSnapshot(snapshot: Partial<DocumentTranslationSnapshot>): void {
     generation++;
-    analyzedChapterKeys = new Set(
-      Array.isArray(snapshot.analyzedChapterKeys)
-        ? snapshot.analyzedChapterKeys.filter((key): key is string => typeof key === 'string')
-        : [],
-    );
     lastRunSegmentIds = Array.isArray(snapshot.lastRunSegmentIds)
       ? snapshot.lastRunSegmentIds.filter((id): id is string => typeof id === 'string')
       : [];
@@ -714,7 +595,6 @@ export function useDocumentTranslation() {
   function reset() {
     generation++;
     lastRunSegmentIds = [];
-    analyzedChapterKeys = new Set<string>();
     literaryMemory.value = createEmptyLiteraryMemory();
     literaryStatus.value = {
       enabled: false, bookProfileReady: false, chapterTitle: '', analyzedChapters: 0, reviewedSegments: 0,
@@ -1146,75 +1026,6 @@ export function useDocumentTranslation() {
     }
   }
 
-  async function prepareLiteraryChapter(
-    key: string,
-    segments: DocumentSegment[],
-    options: TranslateOptions,
-    runId: number,
-  ): Promise<boolean> {
-    if (!options.literaryMode) {
-      recordDiagnostic('chapter-analysis', 'warning', '未启用书籍级文学模式，跳过实体/人物记忆分析', {
-        translationMode: options.translationMode || 'technical', chapter: key,
-      });
-      return isCurrentRun(runId);
-    }
-    if (analyzedChapterKeys.has(key)) {
-      recordDiagnostic('chapter-analysis', 'info', '本章本次会话已分析过，复用现有记忆', {
-        chapter: key, memoryEntities: literaryMemory.value.entities.length,
-        characterVoices: literaryMemory.value.characterVoices.length,
-      });
-      return isCurrentRun(runId);
-    }
-    literaryStatus.value.chapterTitle = key;
-    state.value.workStage = '实体分析中';
-    recordDiagnostic('chapter-analysis', 'started', '开始分析当前章节实体与人物声音', {
-      chapter: key, sourceSegments: segments.length,
-      provider: options.localAgentProvider || options.provider || 'default',
-      model: options.localAgentModel || options.model || 'auto',
-      priorEntities: literaryMemory.value.entities.length,
-      priorCharacterVoices: literaryMemory.value.characterVoices.length,
-    });
-    try {
-      const result = await analyzeLiteraryChapterViaLocalAgent(
-        key, segments, options, literaryMemory.value, runId, isCurrentRun,
-      );
-      if (!result || !isCurrentRun(runId)) return false;
-      literaryMemory.value = result.memory;
-      const hasUsableMemory = result.memory.entities.length > 0 ||
-        result.memory.relationships.length > 0 ||
-        result.memory.characterVoices.length > 0 ||
-        result.memory.relationshipVoiceRules.length > 0 ||
-        result.memory.voiceAnchors.length > 0;
-      const emptyMemoryWarning = !result.warning && result.analyzed && !hasUsableMemory
-        ? '章节分析返回成功，但没有提取到实体/人物记忆；本章初译缺少书籍级一致性参考'
-        : '';
-      const analysisWarning = result.warning || emptyMemoryWarning;
-      recordDiagnostic('chapter-analysis', analysisWarning ? 'warning' : 'completed',
-        analysisWarning || (result.analyzed ? '章节分析完成' : '分析接口返回，但未标记 analyzed'),
-        {
-          chapter: key, analyzed: result.analyzed, memoryUsable: hasUsableMemory,
-          entities: result.memory.entities.length, relationships: result.memory.relationships.length,
-          characterVoices: result.memory.characterVoices.length,
-          confirmedVoices: result.memory.characterVoices.filter((item) => item.status === 'confirmed').length,
-          relationshipVoiceRules: result.memory.relationshipVoiceRules.length,
-          voiceAnchors: result.memory.voiceAnchors.length,
-        });
-      if (analysisWarning) literaryStatus.value.warnings.push(analysisWarning);
-      if (result.analyzed) literaryStatus.value.analyzedChapters++;
-    } catch (error) {
-      if (!isCurrentRun(runId)) return false;
-      const message = error instanceof Error ? error.message : String(error);
-      recordDiagnostic('chapter-analysis', 'failed', '本章记忆分析失败；翻译将继续使用现有上下文', {
-        chapter: key, error: message.slice(0, 240),
-      });
-      literaryStatus.value.warnings.push('本章实体/文风分析失败，继续翻译：' + message);
-    }
-    // 即使分析服务失败也只尝试一次，避免每批反复支付同一分析的成本。
-    analyzedChapterKeys.add(key);
-    await checkpoint(options);
-    return isCurrentRun(runId);
-  }
-
   async function run(
     segments: DocumentSegment[],
     options: TranslateOptions,
@@ -1226,15 +1037,12 @@ export function useDocumentTranslation() {
       state.value.running = false;
       state.value.workStage = '';
       state.value.activeSegmentIds = new Set();
-      state.value.error = '文学书籍模式需要启用本机 Local Agent；云端只支持单次片段翻译，不提供全书记忆、章节分析或独立审校。';
+      state.value.error = '文学书籍模式必须启用本机 Local Agent Workspace；非本机文档翻译不支持项目级文学工作流。';
       return state.value;
     }
-    // Literary mode keeps entity/style memory for every structured document, not only EPUB/PDF.
-    // The global translation profile enables this automatically; the reader checkbox can opt in
-    // to the same workflow for EPUB/PDF while the global profile remains technical.
+    // This legacy composable remains as an adapter; active Local Agent reader actions use Project Workspace/Run.
     const startsLiteraryBook = !!options.literaryMode;
-    // reset() normally clears a previous document. Preserve a user-authored glossary entered
-    // before the first translation run, then merge the AI book analysis into it below.
+    // reset() normally clears a previous document. Preserve user-edited LiteraryMemory for this run.
     const preseededMemory = startsLiteraryBook ? sanitizeLiteraryMemory(literaryMemory.value) : undefined;
     if (preserveExisting) {
       generation++;
@@ -1254,10 +1062,9 @@ export function useDocumentTranslation() {
     literaryStatus.value.enabled = literaryProfileEnabled;
     if (!literaryEnabled) {
       literaryMemory.value = createEmptyLiteraryMemory();
-      analyzedChapterKeys = new Set<string>();
     }
 
-    // 文学模式保持原书顺序做分批（记忆按顺序累积），但每次推进的章节优先选
+    // 文学模式按原书顺序组织批次，每次推进时优先选择
     // 当前阅读页所在章节：用户点"翻译"后当前页立刻有结果，而不是在后台默默
     // 翻译第一章、当前页永远显示"翻译中…"。当前页已翻完时回落到首个待翻章节。
     const priorityIds = new Set(options.prioritySegmentIds ?? []);
@@ -1267,8 +1074,7 @@ export function useDocumentTranslation() {
           ...segments.filter((segment) => !priorityIds.has(segment.id)),
         ]
       : [...segments];
-    // The normal action translates only the currently displayed page. Full-document segments
-    // still feed language detection and book-level analysis, but unrelated pages stay queued.
+    // The normal action translates only the currently displayed page. Other pages stay queued.
     const workInputSegments = options.onlyPrioritySegments && priorityIds.size
       ? orderedSegments.filter((segment) => priorityIds.has(segment.id))
       : orderedSegments;
@@ -1333,87 +1139,12 @@ export function useDocumentTranslation() {
       });
     }
 
-    // 第一个正式译稿之前，先用覆盖全书的少量代表片段建立实体/关系和声线底稿。
-    // 这样早期章节也能认识后续章节反复出现的人物；翻译本身仍然逐批渐次执行。
-    if (literaryEnabled && !literaryStatus.value.bookProfileReady && isCurrentRun(runId)) {
-      literaryStatus.value.chapterTitle = '全书预分析';
-      const bookSample = selectLiteraryBookSample(segments, options.documentFormat);
-      recordDiagnostic('book-analysis', 'started', '开始全书实体、人物与关系预分析', {
-        sourceSegments: segments.length, sampledSegments: bookSample.length,
-        provider: effectiveOptions.localAgentProvider || effectiveOptions.provider || 'default',
-        model: effectiveOptions.localAgentModel || effectiveOptions.model || 'auto',
-      });
-      try {
-        const profile = await analyzeLiteraryChapterViaLocalAgent(
-          '全书预分析',
-          bookSample,
-          effectiveOptions,
-          literaryMemory.value,
-          runId,
-          isCurrentRun,
-        );
-        if (!profile || !isCurrentRun(runId)) return state.value;
-        const styleGuideUsable = Object.values(profile.memory.styleGuide || {}).some((value) =>
-          typeof value === 'string' ? !!value.trim() : Array.isArray(value) && value.length > 0,
-        );
-        const hasUsableBookMemory = profile.memory.entities.length > 0 ||
-          profile.memory.relationships.length > 0 ||
-          profile.memory.characterVoices.length > 0 ||
-          profile.memory.relationshipVoiceRules.length > 0 ||
-          profile.memory.voiceAnchors.length > 0 ||
-          profile.memory.chapterSummaries.length > 0 ||
-          styleGuideUsable;
-        if (!profile.analyzed) throw new Error(profile.warning || '分析接口没有确认全书预分析完成');
-        if (profile.warning) throw new Error(profile.warning);
-        if (!hasUsableBookMemory) throw new Error('全书预分析没有生成可用于翻译的书籍上下文');
-        literaryMemory.value = profile.memory;
-        literaryStatus.value.bookProfileReady = true;
-        recordDiagnostic('book-analysis', 'completed', '全书预分析完成并通过可用性检查', {
-          analyzed: profile.analyzed, memoryUsable: hasUsableBookMemory,
-          entities: profile.memory.entities.length, relationships: profile.memory.relationships.length,
-          characterVoices: profile.memory.characterVoices.length,
-          confirmedVoices: profile.memory.characterVoices.filter((item) => item.status === 'confirmed').length,
-          relationshipVoiceRules: profile.memory.relationshipVoiceRules.length,
-          voiceAnchors: profile.memory.voiceAnchors.length,
-          chapterSummaries: profile.memory.chapterSummaries.length,
-          styleGuideUsable,
-        });
-        if (profile.analyzed) {
-          // 单章文件的全书抽样已经覆盖了本章，无须为同一章再付一次分析请求。
-          const chapterKeys = new Set(
-            segments.map((segment) => literaryChapterKey(segment, true, options.documentFormat)),
-          );
-          if (chapterKeys.size === 1) {
-            const onlyChapter = chapterKeys.values().next().value as string | undefined;
-            if (onlyChapter) analyzedChapterKeys.add(onlyChapter);
-            // 单章节书籍的全书抽样已经覆盖该章；避免第二次付费分析，但状态仍反映该章已分析。
-            if (literaryStatus.value.analyzedChapters === 0) literaryStatus.value.analyzedChapters = 1;
-          }
-        }
-        if (profile.warning) literaryStatus.value.warnings.push(profile.warning);
-        await checkpoint(effectiveOptions);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        recordDiagnostic('book-analysis', 'failed', '全书预处理未通过；正式翻译已阻止', {
-          error: message.slice(0, 240),
-        });
-        literaryStatus.value.bookProfileReady = false;
-        literaryStatus.value.warnings.push('全书预处理失败，尚未开始翻译：' + message);
-        state.value.error = '全书预处理失败，正式翻译已停止：' + message;
-        state.value.running = false;
-        state.value.workStage = '';
-        state.value.activeSegmentIds = new Set();
-        await checkpoint(effectiveOptions);
-        return state.value;
-      }
-    }
-
     // 文学模式每次只推进一个尚未完成的章节/PDF 上下文单元.
     // 上一单元的初译、reviewer 与译例更新完成后，再由用户继续下一章。
     // 优先推进当前阅读页所在章节（options.prioritySegmentIds 由调用方传入当前页），
     // 这样当前页立刻可见译文；当前页已完成时回落到首个待翻章节。
     let workBatches = pendingBatches;
-    let analysisChapterKey = '';
+    let selectedChapterKey = '';
     if (literaryEnabled && pendingBatches.length > 0 && !options.onlyPrioritySegments) {
       const chapterOf = (item: { batch: DocumentSegment[] }) =>
         literaryChapterKey(item.batch[0]!, true, options.documentFormat);
@@ -1432,16 +1163,16 @@ export function useDocumentTranslation() {
         }
       }
       workBatches = pendingBatches.filter((item) => chapterOf(item) === chapterKey);
-      analysisChapterKey = chapterKey;
+      selectedChapterKey = chapterKey;
       state.value.workChapter = chapterKey;
       literaryStatus.value.chapterTitle = chapterKey;
     } else {
       if (literaryEnabled && pendingBatches.length > 0) {
-        analysisChapterKey = literaryChapterKey(pendingBatches[0]!.batch[0]!, true, options.documentFormat);
+        selectedChapterKey = literaryChapterKey(pendingBatches[0]!.batch[0]!, true, options.documentFormat);
         state.value.workChapter = options.onlyPrioritySegments
-          ? (options.currentPageTitle || analysisChapterKey) + '（当前页）'
-          : analysisChapterKey;
-        literaryStatus.value.chapterTitle = analysisChapterKey;
+          ? (options.currentPageTitle || selectedChapterKey) + '（当前页）'
+          : selectedChapterKey;
+        literaryStatus.value.chapterTitle = selectedChapterKey;
       } else {
         state.value.workChapter = '';
       }
@@ -1449,22 +1180,9 @@ export function useDocumentTranslation() {
     state.value.workTotal = workBatches.length;
     state.value.workDone = 0;
 
-    // 同一次 run 只推进一章：章节实体分析提前做一次，worker 里不再逐批重复。
-    if (literaryEnabled && workBatches.length > 0 && isCurrentRun(runId)) {
-      const chapterSegments = segments.filter((segment) =>
-        literaryChapterKey(segment, true, options.documentFormat) === analysisChapterKey);
-      state.value.workStage = '实体分析中';
-      if (!(await prepareLiteraryChapter(
-        analysisChapterKey, chapterSegments, effectiveOptions, runId,
-      ))) {
-        state.value.workStage = '';
-        return state.value;
-      }
-    }
-
     // Worker 内部会为 chunk/缺失 ID 执行有界重试；客户端不重复重跑整批，避免重复模型调用。
     const retries = shouldUseRemoteDocumentTranslation(effectiveOptions) ? 0 : (options.retries ?? 1);
-    // 章记忆只在章边界累积；同章内的批互相独立（译文按 id 回填），可以并行。
+    // 同章内的批互相独立（译文按 id 回填），可以并行。
     // 本机服务是每请求独立进程 + SQLite WAL，background 的本机队列并发为 4，
     // 这里取 3：5 批的章节约 3 倍提速，又不会打爆本机服务。
     const concurrency = literaryProfileEnabled
@@ -1648,12 +1366,6 @@ export function useDocumentTranslation() {
         .filter((segment) => !state.value.translations.get(segment.id)?.trim());
       if (!batch.length) continue;
       try {
-        if (options.literaryMode) {
-          const key = literaryChapterKey(batch[0]!, true, options.documentFormat);
-          const chapterSegments = segments.filter((segment) =>
-            literaryChapterKey(segment, true, options.documentFormat) === key);
-          if (!(await prepareLiteraryChapter(key, chapterSegments, effectiveOptions, runId))) break;
-        }
         const ok = await translateBatch(
           batch, effectiveOptions, runId,
           options.literaryMode ? literaryMemory.value : undefined,
