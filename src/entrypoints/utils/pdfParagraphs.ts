@@ -25,11 +25,39 @@ export function normalizePdfLine(text: string): string {
   return text.replace(/\s+/g, ' ').replace(/\u00ad/g, '').trim();
 }
 
+/**
+ * 判断一段 PDF 文本是否「其实是公式/符号表」，不需要翻译。
+ *
+ * 不能按「出现 ≥2 个符号」判断：科技论文正文里 ± / → / ∼ / < / = 非常常见
+ * （`67.7% ± 1.0`、`0.59M → 1.33M`、`p < 0.001`）。旧规则把这类正文整段排除，
+ * 造成明显漏翻（arXiv 2612.02442 的消融段落 832 字符含 4 个 ±，完全没有译文）。
+ *
+ * 只在「短片段 + 真正的数学结构/符号占绝对主导」时才跳过，正文一律送去翻译。
+ */
 export function isLikelyPdfMath(text: string): boolean {
   const compact = text.replace(/\s/g, '');
-  if (compact.length < 3) return false;
-  const symbols = (compact.match(/[=<>±×÷∑∏∫√∞∂∇∈∉⊂⊃≤≥≠≈→←↔∀∃λμσθαβγδπΩℝℤℕ∝∼∩∪]/g) || []).length;
-  return symbols >= 2 || (/[=<>]/.test(compact) && /[_^{}]/.test(compact));
+  if (compact.length < 6) return false;
+
+  // 正常英文正文几乎不会出现的数学记号。
+  const hard = (compact.match(/[∑∏∫√∞∂∇∈∉⊂⊃≤≥≠≈∀∃ℝℤℕ∝∩∪]/g) || []).length;
+  // 上下标、花括号、反斜杠命令：公式结构。
+  // 不能把普通标识符里的下划线（request_user_input）算进来，否则工具名列表会被误判。
+  const structure =
+    (compact.match(/_\{|\^\{/g) || []).length +
+    (compact.match(/[{}]/g) || []).length +
+    (compact.match(/\\[A-Za-z]/g) || []).length;
+  // 统计/比较记号：正文里也很常见，只能当密度信号。
+  const soft = (compact.match(/[=<>±×÷→←↔∼λμσθαβγδπΩ]/g) || []).length;
+  const length = compact.length;
+
+  // 短片段里出现明显的公式结构 → 公式。
+  if (length < 240 && hard + structure >= 3) return true;
+  // 几乎没有字母的纯符号串 → 符号表。
+  if (length < 200) {
+    const letters = (compact.match(/[A-Za-z]/g) || []).length;
+    if (soft >= 3 && soft / length >= 0.15 && letters / length < 0.3) return true;
+  }
+  return false;
 }
 
 /** nextId 由调用方在「页」这一级创建，同一页的所有列共用。 */

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createPdfParagraphIdFactory,
+  isLikelyPdfMath,
   pdfColumnsToParagraphs,
 } from '../entrypoints/utils/pdfParagraphs';
 import { assertUniqueBlockIds } from '../entrypoints/utils/blockIdGuard';
@@ -50,5 +51,35 @@ describe('PDF 双栏段落 ID', () => {
     expect(page3[0]!.id).toBe('p3-0');
     expect(page4[0]!.id).toBe('p4-0');
     expect(() => assertUniqueBlockIds([...page3, ...page4], 'test')).not.toThrow();
+  });
+});
+
+describe('PDF 数学段落判定', () => {
+  it('统计正文里的 ± / → / ∼ / < / = 不算公式（arxiv 2612.02442 漏翻回归）', () => {
+    const ablation = '• Removing context self-management ( Freehand (w/o Self-Management)). Replacing model- side context self-management with 90% threshold auto-compaction leaves accuracy statistically unchanged on both ALE (67.7% ± 1.0 vs. 67.5% ± 0.4) and Terminal-Bench 4 (56.8% ± 2.1 vs. 57.1% ± 3.0), while raising per-task cost by 19% ($2.28 vs. $1.92; cumulative input +56%, 0.92M vs. 0.59M tokens) and 7% ($3.35 vs. $3.12; cumulative input +41%, 1.40M vs. 0.99M tokens), respectively. Together with short-horizon AutomationBench ( N = 600, 2 rounds, where Freehand gains +4.7 and +6.5 pp and cuts cost by 30%–37% despite zero context edits on 99.8% of tasks), this confirms that both capability gains and the bulk of cost savings stem from strategy and execution freedom, while context self-management further reduces cost on long-horizon tasks.';
+    expect(isLikelyPdfMath(ablation)).toBe(false);
+
+    const continuation = 'input tokens 0.59M → 1.33M); on Terminal-Bench 4, accuracy falls by 2.5 pp from 57.1% to 54.6% at +53% cost ($3.12 → $4.78; input tokens 0.99M → 2.11M). Prescriptive prompts and specialized tools are the primary driver of both score loss and cost inflation.';
+    expect(isLikelyPdfMath(continuation)).toBe(false);
+
+    expect(isLikelyPdfMath('Statistical power tracks task count closely: the mean half-width of the score 95% CI shrinks from 9.1 pp on TB-Science ( N = 70 ) and 7.3 pp on Terminal-Bench 4 ( N = 63 ) to 5.1 pp.')).toBe(false);
+    expect(isLikelyPdfMath('On short workflows (AutomationBench, ∼ 14 turns), context stays small and models leave history untouched on 99.8% of tasks.')).toBe(false);
+    expect(isLikelyPdfMath('Across its 10 frontier settings, Freehand outscores DeepSeek Harness in all 10/10 (+2.4 to +11.0 pp), with 6/10 individually significant at p < 0.05.')).toBe(false);
+    // 工具名里的下划线不是下标语法。
+    expect(isLikelyPdfMath('11 direct tools ( functions.exec , functions.wait , functions.request_user_input , functions.request_user_input_async , clock.sleep , and 6 collaboration.* agent tools)')).toBe(false);
+  });
+
+  it('真正的公式与纯符号串仍然跳过', () => {
+    expect(isLikelyPdfMath('( B ) on task i ∈ { 1 , . . . , N } in round r . Letting ¯ y and ¯ y be the within-task round averages and i i ∑ F B 1 N')).toBe(true);
+    expect(isLikelyPdfMath('× 28 × 30 × 7.8 × 12.9 × 2.4 × 1.3 × 2.7 × 7.0 × 1.0')).toBe(true);
+  });
+
+  it('含统计符号的正文不会被 linesToPdfParagraphs 误判为数学块', () => {
+    const paragraphs = pdfColumnsToParagraphs([[
+      'Removing context self-management with 90% threshold auto-compaction leaves accuracy statistically unchanged on both ALE (67.7% ± 1.0 vs. 67.5% ± 0.4) and Terminal-Bench 4.',
+    ]], 9);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]!.text.length).toBeGreaterThan(18);
+    expect(isLikelyPdfMath(paragraphs[0]!.text)).toBe(false);
   });
 });
