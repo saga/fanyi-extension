@@ -164,6 +164,8 @@ describe('文档翻译服务端模式', () => {
     expect(state.value.translations.get('book-s0')).toBe('艾丽丝走进房间。');
     expect(state.value.total).toBe(8);
     expect(state.value.failedBatches).toEqual([2]);
+    expect(literaryMemory.value.entities[0]?.target).toBe('艾丽丝');
+    expect(literaryStatus.value.bookProfileReady).toBe(true);
     expect(literaryStatus.value.reviewedSegments).toBe(7);
     expect(literaryStatus.value.reviewFindings[0]?.priority).toBe('optional');
 
@@ -262,10 +264,8 @@ describe('文档翻译服务端模式', () => {
     expect(state.value.translations.get('chapter2-s0')).toBe('审校-chapter2-s0');
     expect(state.value.translations.has('chapter1-s0')).toBe(false);
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    // 这本书没有需要登记的专名，但有效文风基准本身就是可用的书籍级上下文。
-    expect(literaryStatus.value.diagnostics.some((event) =>
-      event.stage === 'book-analysis' && event.status === 'completed',
-    )).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/translate/document/literary/review');
   });
 
   it('文学模式同章多批并行推进，而不是串行等待', async () => {

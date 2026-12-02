@@ -1040,9 +1040,7 @@ export function useDocumentTranslation() {
       state.value.error = '文学书籍模式必须启用本机 Local Agent Workspace；非本机文档翻译不支持项目级文学工作流。';
       return state.value;
     }
-    // Literary mode keeps entity/style memory for every structured document, not only EPUB/PDF.
-    // The global translation profile enables this automatically; the reader checkbox can opt in
-    // to the same workflow for EPUB/PDF while the global profile remains technical.
+    // This legacy composable remains as an adapter; active Local Agent reader actions use Project Workspace/Run.
     const startsLiteraryBook = !!options.literaryMode;
     // reset() normally clears a previous document. Preserve user-edited LiteraryMemory for this run.
     const preseededMemory = startsLiteraryBook ? sanitizeLiteraryMemory(literaryMemory.value) : undefined;
@@ -1064,7 +1062,7 @@ export function useDocumentTranslation() {
     literaryStatus.value.enabled = literaryProfileEnabled;
     if (!literaryEnabled) {
       literaryMemory.value = createEmptyLiteraryMemory();
-      }
+    }
 
     // 文学模式按原书顺序组织批次，每次推进时优先选择
     // 当前阅读页所在章节：用户点"翻译"后当前页立刻有结果，而不是在后台默默
