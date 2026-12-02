@@ -164,13 +164,11 @@ describe('文档翻译服务端模式', () => {
     expect(state.value.translations.get('book-s0')).toBe('艾丽丝走进房间。');
     expect(state.value.total).toBe(8);
     expect(state.value.failedBatches).toEqual([2]);
-    expect(literaryMemory.value.entities[0]?.target).toBe('艾丽丝');
-    expect(literaryStatus.value.bookProfileReady).toBe(true);
     expect(literaryStatus.value.reviewedSegments).toBe(7);
     expect(literaryStatus.value.reviewFindings[0]?.priority).toBe('optional');
 
     const snapshot = getSnapshot();
-    expect(snapshot.analyzedChapterKeys).toEqual(['Chapter One']);
+    expect(snapshot.analyzedChapterKeys).toEqual([]);
     expect(snapshot.lastRunSegmentIds).toEqual(['book-s0', 'book-s1']);
     expect(snapshot.translations).toEqual([['book-s0', '艾丽丝走进房间。']]);
   });
@@ -209,137 +207,6 @@ describe('文档翻译服务端模式', () => {
     expect(state.value.done).toBe(state.value.total);
   });
 
-  it('文学书籍按原顺序每次只推进一章，第二次继续才翻译下一章', async () => {
-    sendMessage.mockImplementation(async (message: { jsonContent: string }) => {
-      const blocks = JSON.parse(message.jsonContent) as Array<{ id: string }>;
-      return {
-        success: true,
-        result: blocks.map((block) => [block.id, '初译-' + block.id]),
-      };
-    });
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      if (url.endsWith('/api/translate/document/literary/analyze')) {
-        const previous = body.memory?.entities ?? [];
-        const additions = body.chapterTitle === 'Chapter Two'
-          ? [{ source: 'London', target: '伦敦', kind: 'place' }]
-          : body.chapterTitle === 'Chapter One'
-            ? [{ source: 'Alice', target: '艾丽丝', kind: 'person' }]
-            : [
-                { source: 'Alice', target: '艾丽丝', kind: 'person' },
-                { source: 'London', target: '伦敦', kind: 'place' },
-              ];
-        return okJson({
-          analyzed: true,
-          memory: {
-            version: 1,
-            entities: [...previous, ...additions],
-            relationships: body.memory?.relationships ?? [],
-            styleGuide: body.memory?.styleGuide?.narrativeVoice
-              ? body.memory.styleGuide
-              : { narrativeVoice: '克制的第三人称' },
-            chapterSummaries: body.memory?.chapterSummaries ?? [],
-            recentExamples: body.memory?.recentExamples ?? [],
-          },
-        });
-      }
-      if (url.endsWith('/api/translate/document/literary/review')) {
-        const translations = Object.fromEntries(
-          body.segments.map((segment: { id: string }) => [segment.id, '审校-' + segment.id]),
-        );
-        return okJson({ translations, reviewedIds: Object.keys(translations), missingIds: [], findings: [
-          { id: body.segments[0].id, category: 'style', priority: 'must_fix', reason: '只是风格偏好', suggestion: '可考虑调整措辞' },
-        ] });
-      }
-      throw new Error('unexpected URL: ' + url);
-    });
-
-    const { run, state, literaryMemory, literaryStatus } = useDocumentTranslation();
-    const segments = [
-      {
-        id: 'chapter1-s0', index: 0, text: 'Alice enters the room.',
-        kind: 'paragraph' as const, contextPath: 'Chapter One', path: 'Text/ch1.xhtml',
-      },
-      {
-        id: 'chapter2-s0', index: 1, text: 'She sees the lights of London.',
-        kind: 'paragraph' as const, contextPath: 'Chapter Two', path: 'Text/ch2.xhtml',
-      },
-    ];
-    const options = {
-      sourceLang: 'en',
-      targetLang: 'zh',
-      useServerTranslation: false,
-      serverUrl: 'https://s.sunxiunan.com/fanyi/page',
-      provider: 'deepseek',
-      apiKey: 'test-key',
-      documentFileName: 'book.epub',
-      documentTitle: 'Book',
-      documentFormat: 'epub',
-      literaryMode: true,
-      useLocalAgent: true,
-      localAgentUrl: 'http://127.0.0.1:8789',
-      budget: { maxChars: 3000, maxSegments: 24 },
-    };
-
-    await run(segments, options);
-    expect(state.value.total).toBe(2);
-    expect(state.value.done).toBe(1);
-    expect(state.value.translations.get('chapter1-s0')).toBe('审校-chapter1-s0');
-    expect(state.value.translations.has('chapter2-s0')).toBe(false);
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(3); // 全书预分析 + 第一章分析 + 第一章审校
-    expect(literaryStatus.value.diagnostics.some((event) => event.stage === 'book-analysis' && event.status === 'completed')).toBe(true);
-    expect(literaryStatus.value.diagnostics.some((event) => event.stage === 'chapter-analysis' && event.status === 'completed')).toBe(true);
-    expect(literaryStatus.value.diagnostics.some((event) => event.stage === 'translation-request' && event.status === 'started')).toBe(true);
-    expect(literaryStatus.value.diagnostics.some((event) => event.stage === 'translation-response' && event.status === 'completed')).toBe(true);
-    expect(literaryStatus.value.diagnostics.some((event) => event.stage === 'review' && event.status === 'completed')).toBe(true);
-    expect(literaryStatus.value.diagnostics.some((event) => event.stage === 'run' && event.status === 'completed')).toBe(true);
-
-    await run(segments, options, true);
-    expect(state.value.done).toBe(2);
-    expect(state.value.translations.get('chapter2-s0')).toBe('审校-chapter2-s0');
-    expect(sendMessage).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenCalledTimes(5); // 第二章分析 + 第二章审校
-    expect(literaryMemory.value.entities.map((entity) => entity.source)).toContain('Alice');
-    expect(literaryMemory.value.entities.map((entity) => entity.source)).toContain('London');
-    expect(literaryStatus.value.bookProfileReady).toBe(true);
-    expect(literaryStatus.value.analyzedChapters).toBe(2);
-    expect(literaryStatus.value.reviewedSegments).toBe(2);
-    expect(literaryStatus.value.reviewFindings[0]?.priority).toBe('optional');
-  });
-
-  it('全书预分析失败时阻止文学翻译，不再降级为逐章补充', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 503,
-      json: async () => ({ error: 'context service unavailable' }),
-    });
-    const { run, state, literaryStatus } = useDocumentTranslation();
-    const segments = [
-      {
-        id: 'book-s0', index: 0, text: 'A representative opening paragraph.',
-        kind: 'paragraph' as const, contextPath: 'Chapter One',
-      },
-      {
-        id: 'book-s1', index: 1, text: 'A later paragraph with a recurring character.',
-        kind: 'paragraph' as const, contextPath: 'Chapter Two',
-      },
-    ];
-    await run(segments, {
-      sourceLang: 'en', targetLang: 'zh', literaryMode: true, useLocalAgent: true,
-      localAgentUrl: 'http://127.0.0.1:8789', documentFormat: 'epub',
-    });
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(sendMessage).not.toHaveBeenCalled();
-    expect(state.value.running).toBe(false);
-    expect(state.value.error).toContain('全书预处理失败');
-    expect(literaryStatus.value.bookProfileReady).toBe(false);
-    expect(literaryStatus.value.diagnostics.some((event) =>
-      event.stage === 'book-analysis' && event.status === 'failed',
-    )).toBe(true);
-  });
-
   it('文学模式优先翻译当前页所在章节，而不是从头开始', async () => {
     sendMessage.mockImplementation(async (message: { jsonContent: string }) => {
       const blocks = JSON.parse(message.jsonContent) as Array<{ id: string }>;
@@ -350,19 +217,6 @@ describe('文档翻译服务端模式', () => {
     });
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
-      if (url.endsWith('/api/translate/document/literary/analyze')) {
-        return okJson({
-          analyzed: true,
-          memory: {
-            version: 1,
-            entities: body.memory?.entities ?? [],
-            relationships: body.memory?.relationships ?? [],
-            styleGuide: { narrativeVoice: '克制的第三人称' },
-            chapterSummaries: body.memory?.chapterSummaries ?? [],
-            recentExamples: body.memory?.recentExamples ?? [],
-          },
-        });
-      }
       if (url.endsWith('/api/translate/document/literary/review')) {
         const translations = Object.fromEntries(
           body.segments.map((segment: { id: string }) => [segment.id, '审校-' + segment.id]),
@@ -372,7 +226,7 @@ describe('文档翻译服务端模式', () => {
       throw new Error('unexpected URL: ' + url);
     });
 
-    const { run, state, literaryStatus, literaryMemory } = useDocumentTranslation();
+    const { run, state } = useDocumentTranslation();
     const segments = [
       {
         id: 'chapter1-s0', index: 0, text: 'Alice enters the room.',
@@ -408,9 +262,7 @@ describe('文档翻译服务端模式', () => {
     expect(state.value.translations.get('chapter2-s0')).toBe('审校-chapter2-s0');
     expect(state.value.translations.has('chapter1-s0')).toBe(false);
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(literaryMemory.value.entities).toHaveLength(0);
     // 这本书没有需要登记的专名，但有效文风基准本身就是可用的书籍级上下文。
-    expect(literaryStatus.value.bookProfileReady).toBe(true);
     expect(literaryStatus.value.diagnostics.some((event) =>
       event.stage === 'book-analysis' && event.status === 'completed',
     )).toBe(true);
@@ -431,19 +283,6 @@ describe('文档翻译服务端模式', () => {
     });
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
-      if (url.endsWith('/api/translate/document/literary/analyze')) {
-        return okJson({
-          analyzed: true,
-          memory: {
-            version: 1,
-            entities: body.memory?.entities ?? [],
-            relationships: body.memory?.relationships ?? [],
-            styleGuide: { narrativeVoice: '克制的第三人称' },
-            chapterSummaries: body.memory?.chapterSummaries ?? [],
-            recentExamples: body.memory?.recentExamples ?? [],
-          },
-        });
-      }
       if (url.endsWith('/api/translate/document/literary/review')) {
         const translations = Object.fromEntries(
           body.segments.map((segment: { id: string }) => [segment.id, '审校-' + segment.id]),
@@ -501,19 +340,6 @@ describe('文档翻译服务端模式', () => {
     const reviewGate = new Promise<void>((resolve) => { releaseReview = resolve; });
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
-      if (url.endsWith('/api/translate/document/literary/analyze')) {
-        return okJson({
-          analyzed: true,
-          memory: {
-            version: 1,
-            entities: body.memory?.entities ?? [],
-            relationships: body.memory?.relationships ?? [],
-            styleGuide: { narrativeVoice: '克制的第三人称' },
-            chapterSummaries: body.memory?.chapterSummaries ?? [],
-            recentExamples: body.memory?.recentExamples ?? [],
-          },
-        });
-      }
       if (url.endsWith('/api/translate/document/literary/review')) {
         await reviewGate;
         const translations = Object.fromEntries(
@@ -566,22 +392,8 @@ describe('文档翻译服务端模式', () => {
       const blocks = JSON.parse(message.jsonContent) as Array<{ id: string }>;
       return { success: true, result: blocks.map((block) => [block.id, '初译-' + block.id]) };
     });
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/api/translate/document/literary/analyze')) {
-        const body = JSON.parse(String(init?.body));
-        return okJson({
-          analyzed: true,
-          memory: {
-            version: 1,
-            entities: body.memory?.entities ?? [],
-            relationships: body.memory?.relationships ?? [],
-            styleGuide: { narrativeVoice: '克制的第三人称' },
-            chapterSummaries: body.memory?.chapterSummaries ?? [],
-            recentExamples: body.memory?.recentExamples ?? [],
-          },
-        });
-      }
-      throw new Error('审校应当被跳过，不应请求: ' + url);
+    fetchMock.mockImplementation(async (url: string) => {
+      throw new Error('跳过审校时不应发起本机请求: ' + url);
     });
 
     const { run, state, literaryStatus } = useDocumentTranslation();
@@ -606,8 +418,8 @@ describe('文档翻译服务端模式', () => {
       budget: { maxChars: 3000, maxSegments: 24 },
     });
 
-    // 只有全书预分析一次 fetch，没有审校请求；译文为初译。
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 旧章节分析已移除；skipReview 下也不会发起 reviewer 请求。
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(state.value.translations.get('book-s0')).toBe('初译-book-s0');
     expect(literaryStatus.value.reviewedSegments).toBe(0);
     expect(state.value.done).toBe(1);
@@ -646,25 +458,12 @@ describe('文档翻译服务端模式', () => {
     expect(state.value.error).toMatch(/原文返回/);
   });
 
-  it('本地翻译的 EPUB 也先分析书籍实体，再调用独立 reviewer', async () => {
+  it('文学模式保留独立 Reviewer，但不再请求旧章节分析接口', async () => {
     sendMessage.mockResolvedValueOnce({
       success: true,
       result: [['book-s0', '她打开了旧门。']],
     });
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.endsWith('/api/translate/document/literary/analyze')) {
-        return okJson({
-          analyzed: true,
-          memory: {
-            version: 1,
-            entities: [{ source: 'Alice', target: '艾丽丝', kind: 'person', aliases: ['Miss Alice'] }],
-            relationships: [{ subject: 'Alice', predicate: 'protects', object: 'Bob' }],
-            styleGuide: { narrativeVoice: '克制的第三人称' },
-            chapterSummaries: [{ chapter: 'Chapter One', summary: 'Alice opens an old door.' }],
-            recentExamples: [],
-          },
-        });
-      }
       if (url.endsWith('/api/translate/document/literary/review')) {
         return okJson({
           translations: { 'book-s0': '她轻轻推开那扇旧门。' },
@@ -675,7 +474,7 @@ describe('文档翻译服务端模式', () => {
       throw new Error('unexpected URL: ' + url);
     });
 
-    const { run, state, literaryMemory, literaryStatus } = useDocumentTranslation();
+    const { run, state, literaryStatus } = useDocumentTranslation();
     await run([{
       id: 'book-s0',
       index: 0,
@@ -699,21 +498,17 @@ describe('文档翻译服务端模式', () => {
       budget: { maxChars: 3000, maxSegments: 24 },
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/translate/document/literary/review');
     const firstMessage = sendMessage.mock.calls[0]?.[0] as {
       literaryContext?: string;
-      voiceContext?: unknown;
       jsonContent: string;
     };
     expect(firstMessage.literaryContext).toContain('自然的文学表达');
-    // 章节路径只能表达原文结构；实体和人物声音必须走独立 voiceContext。
+    // 章节路径只表达原文结构，不承载译名或人物记忆。
     expect(JSON.parse(firstMessage.jsonContent)[0].contextPath).toBe('Chapter One');
     expect(JSON.parse(firstMessage.jsonContent)[0].contextPath).not.toContain('艾丽丝');
-    expect(JSON.stringify(firstMessage.voiceContext)).toContain('艾丽丝');
     expect(state.value.translations.get('book-s0')).toBe('她轻轻推开那扇旧门。');
-    expect(literaryMemory.value.entities[0]?.target).toBe('艾丽丝');
-    expect(literaryStatus.value.analyzedChapters).toBe(1);
-    expect(literaryStatus.value.bookProfileReady).toBe(true);
     expect(literaryStatus.value.reviewedSegments).toBe(1);
   });
 
