@@ -824,6 +824,8 @@ const ACCESS_GATE_PATTERN =
   /(?:^|[^a-z])(?:paywall|metered[-_\s]?(?:access|content)|subscriber[-_\s]?(?:only|popup|modal|gate|required)|members?[-_\s]?(?:only|popup|modal|gate|required)|subscription[-_\s]?(?:gate|wall|required|popup|modal)|premium[-_\s]?(?:gate|content)|content[-_\s]?gate|paid[-_\s]?members?[-_\s]?only)(?:$|[^a-z])/i;
 
 const ACCESS_GATE_VALUES = /^(?:true|1|paid|subscriber|subscribers|member|members|premium|restricted|metered|locked|required)$/i;
+const ACCESS_GATE_TEXT_PATTERN =
+  /\\b(?:subscribe to (?:continue|read|unlock)|members? only|paid subscribers? only|premium content|subscription required|sign in to (?:continue|read))\\b/i;
 
 export function isAccessGateElement(el: Element): boolean {
   const className = el.getAttribute('class') || '';
@@ -837,10 +839,21 @@ export function isAccessGateElement(el: Element): boolean {
     return true;
   }
 
-  return ['data-paywall', 'data-gate', 'data-access'].some((name) => {
+  const explicitMarker = ['data-paywall', 'data-gate', 'data-access'].some((name) => {
     const value = el.getAttribute(name)?.trim();
     return !!value && ACCESS_GATE_VALUES.test(value);
   });
+  if (explicitMarker) return true;
+
+  // 只有明确的 dialog/modal 容器才读取短文本线索，避免扫描整篇正文并误判。
+  const role = el.getAttribute('role');
+  const dialogLike =
+    role === 'dialog' ||
+    role === 'alertdialog' ||
+    el.getAttribute('aria-modal') === 'true' ||
+    /(?:modal|paywall|subscription|subscriber|premium)/i.test(className + ' ' + id);
+  if (!dialogLike) return false;
+  return ACCESS_GATE_TEXT_PATTERN.test((el.textContent || '').slice(0, 800));
 }
 
 /**
