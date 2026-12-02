@@ -780,19 +780,9 @@ function findArticleRoot(doc: Document, pageUrlOverride?: string): ContentRoot {
 
 
 //
-// 问题：hideBodyOverlays() 只在翻译开始时同步跑一次。但 Poptins 等营销弹窗 /
-// 全屏通知层是页面脚本在**运行时动态注入**的（MIT Sloan 的
-// initiatePullPoptinsRequest() 即入口），往往恰好在点击翻译、正文翻译进行中
-// 才出现。它们盖住整页会造成"白屏"，而一次性 hideBodyOverlays 早已跑完，
-// 根本没机会捕获它们。
-//
-// 方案：翻译开始后持续监听 DOM，把新注入的 overlay/popup/modal/poptin 节点
-// 标记 data-fanyi-remove 隐藏（由 styles.ts 的 [data-fanyi-remove] 规则
-// display:none !important）。只监听 childList，且先用廉价 CSS 候选选择器收窄
-// 再调 isOverlayElement（避免对全树做 getComputedStyle），并对扩展自身 UI
-// （class 以 fanyi- 开头）直接跳过，不会误伤译文或状态提示条。
-
-/** 候选取子（与 hideBodyOverlays 对齐，再加 poptin）。先用它收窄，再调 isOverlayElement。 */
+// 页面脚本可能在翻译期间动态插入遮罩，因此只监听新增节点；内容提取本身保持只读。
+// 候选选择器只是快速收窄范围，最终是否隐藏由 isOverlayElement 做语义判断。
+/** 候选元素（包括通知/订阅关键词）；最终由 isOverlayElement 排除普通组件与访问门禁。 */
 const OVERLAY_CANDIDATE_SELECTOR =
   '[class*="modal"], [class*="popup"], [class*="overlay"], ' +
   '[class*="dialog"], [class*="backdrop"], [class*="lightbox"], ' +
