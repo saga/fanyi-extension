@@ -45,7 +45,7 @@ function isExecutableScript(script: HTMLScriptElement): boolean {
   const type = (script.getAttribute('type') || '').trim().toLowerCase();
   if (!type || type === 'module') return true;
   const mimeType = type.split(';', 1)[0]?.trim() || '';
-  return JAVASCRIPT_MIME_TYPES.has(mimeType) || /^text\\/javascript\\d+(?:\\.\\d+)?$/.test(mimeType);
+  return JAVASCRIPT_MIME_TYPES.has(mimeType);
 }
 
 /** 扩展端注入到 DOM 的 UI 选择器，发送 HTML 前需要移除。 */
