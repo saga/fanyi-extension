@@ -852,6 +852,10 @@ describe('blockExtractor - noise safe valve (5000 chars)', () => {
 });
 
 describe('blockExtractor - short pattern word boundary (\\b)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
   // LOW_PRIORITY_PATTERNS / OVERLAY_PATTERNS 用 regex 在原始 className 上匹配，
   // 短模式 (≤6 字符) 若无 \b 会误伤超集词：
   //   - "share" 误伤 "shareholder-content"
