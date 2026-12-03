@@ -827,7 +827,12 @@ const ACCESS_GATE_VALUES = /^(?:true|1|paid|subscriber|subscribers|member|member
 const ACCESS_GATE_TEXT_PATTERN =
   /subscribe to (?:continue|read|unlock)|members? only|paid subscribers? only|premium content|subscription required|sign in to (?:continue|read)/i;
 
-export function isAccessGateElement(el: Element): boolean {
+export function isAccessGateElement(el: Element, includeContentRoots = false): boolean {
+  // 文章/页面根节点可以带有 has-paywall、paid-content 等状态类；只要正文已在
+  // DOM 中正常呈现，就不应因为根容器的状态类而跳过整篇文章。
+  const isContentRoot = el.matches('article, main, [role="main"], [role="article"]');
+  if (isContentRoot && !includeContentRoots) return false;
+
   const className = el.getAttribute('class') || '';
   const id = el.getAttribute('id') || '';
   const semanticAttributes = [
