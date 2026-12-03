@@ -169,7 +169,7 @@ describe('translateViaServer', () => {
   // 的 HTML。prepareHtmlForServer 应把 http:// 升级为 https://。
 
 
-  it('removes oversized scripts before sending HTML while preserving the stylesheet head', async () => {
+  it('removes oversized executable scripts but preserves JSON data scripts and the stylesheet head', async () => {
     const translatedHtml = '<html><body><p data-fanyi-block-id="b1">' +
       '<span class="fanyi-original">Hello World</span>' +
       '<span class="fanyi-translation">你好世界</span></p></body></html>';
@@ -182,10 +182,21 @@ describe('translateViaServer', () => {
     document.head.innerHTML = '<style id="source-css">body{color:red}</style>';
     document.body.innerHTML = '<article><p data-fanyi-block-id="b1">Hello World</p></article>';
     const oversizedScript = document.createElement('script');
-    oversizedScript.type = 'application/json';
+    oversizedScript.type = 'text/javascript';
     oversizedScript.id = 'oversized-test-script';
-    oversizedScript.textContent = 'oversized-payload-'.repeat(240_000);
+    oversizedScript.textContent = '/*' + 'oversized-payload-'.repeat(240_000) + '*/';
     document.body.appendChild(oversizedScript);
+
+    const jsonData = document.createElement('script');
+    jsonData.type = 'application/json';
+    jsonData.id = '__NEXT_DATA__';
+    jsonData.textContent = JSON.stringify({ props: { articleBody: 'Structured page data must survive snapshot compression.' } });
+    document.body.appendChild(jsonData);
+
+    const jsonLd = document.createElement('script');
+    jsonLd.type = 'application/ld+json';
+    jsonLd.textContent = JSON.stringify({ '@type': 'NewsArticle', headline: 'Structured article metadata' });
+    document.body.appendChild(jsonLd);
 
     const blocks: TextBlock[] = [
       { id: 'b1', xpath: '/html/body/article/p', tag: 'p', text: 'Hello World' },
@@ -197,7 +208,13 @@ describe('translateViaServer', () => {
     expect(body.html).toContain('<style id="source-css">body{color:red}</style>');
     expect(body.html).toContain('data-fanyi-block-id="b1"');
     expect(body.html).not.toContain('oversized-test-script');
+    expect(body.html).toContain('id="__NEXT_DATA__"');
+    expect(body.html).toContain('Structured page data must survive snapshot compression.');
+    expect(body.html).toContain('application/ld+json');
+    expect(body.html).toContain('Structured article metadata');
     expect(document.querySelector('#oversized-test-script')).not.toBeNull();
+    expect(document.querySelector('#__NEXT_DATA__')).not.toBeNull();
+    expect(document.querySelector('script[type="application/ld+json"]')).not.toBeNull();
     expect(result.translatedIds.has('b1')).toBe(true);
   });
   it('sends complete HTML larger than 4 MB without truncating CSS or block mappings', async () => {

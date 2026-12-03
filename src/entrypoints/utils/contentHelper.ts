@@ -1,4 +1,4 @@
-import { extractBlocks, isOverlayElement, type TextBlock } from './blockExtractor';
+import { extractBlocks, isAccessGateElement, isOverlayElement, type TextBlock } from './blockExtractor';
 import { assertUniqueBlockIds } from './blockIdGuard';
 import { buildChunks, type Chunk } from './chunkBuilder';
 import { detectArticleRoot, type ContentRoot } from './contentDetector';
@@ -770,155 +770,27 @@ function findArticleRoot(doc: Document, pageUrlOverride?: string): ContentRoot {
   return bodyCandidate;
 }
 
-// =============================================================================
-// 订阅墙解除（WIRED / Condé Nast Big Story 等）
-// =============================================================================
-//
-// 这类页面把全文直接输出在 SSR HTML 里（正文段落带 class="paywall"），
-// 前端脚本再注入遮挡层并把 .paywall 节点隐藏。只删遮挡层不够——正文仍抓不到，
-// 必须在 extractBlocks 之前把 .paywall 恢复可见。
-//
-// 遮挡层（modal / 底栏 / 正文内营销卡片）由 querySelector 命中后标记
-// data-fanyi-remove，复用 styles.ts 已有的隐藏规则；正文节点则打上
-// data-fanyi-paywall-revealed，并就地清除 display/visibility/filter 等隐藏样式。
-
-const PAYWALL_OVERLAY_SELECTOR = [
-  '.paywall-modal',
-  '.paywall-bar',
-  '[data-testid="PaywallInlineBarrierWrapper"]',
-  '.PaywallInlineBarrierWithWrapperGrid',
-  '.consumer-marketing-unit--paywall-inline-barrier',
-  '.consumer-marketing-unit--paywall-modal-full-barrier',
-].join(', ');
-
-/** 按元素本身语义恢复默认 display，避免把 span 强制成 block 破坏行内排版。 */
-function paywallDisplay(el: HTMLElement): string {
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'span' || tag === 'a' || tag === 'em' || tag === 'strong') return 'inline';
-  return 'block';
-}
-
-/** 解除订阅墙：隐藏遮挡层 + 恢复被前端脚本藏起来的正文。 */
-export function revealPaywall(root: Document | Element): void {
-  const doc = root instanceof Document ? root : root.ownerDocument;
-  if (!doc) return;
-
-  for (const el of Array.from(root.querySelectorAll(PAYWALL_OVERLAY_SELECTOR))) {
-    if (el.hasAttribute('data-fanyi-remove')) continue;
-    el.setAttribute('data-fanyi-remove', 'true');
-  }
-
-  for (const el of Array.from(root.querySelectorAll('.paywall'))) {
-    if (el.hasAttribute('data-fanyi-paywall-revealed')) continue;
-    el.setAttribute('data-fanyi-paywall-revealed', 'true');
-
-    if (!(el instanceof HTMLElement)) continue;
-    el.removeAttribute('hidden');
-    el.style.setProperty('display', paywallDisplay(el), 'important');
-    el.style.setProperty('visibility', 'visible', 'important');
-    el.style.setProperty('opacity', '1', 'important');
-    el.style.setProperty('filter', 'none', 'important');
-    el.style.setProperty('max-height', 'none', 'important');
-    el.style.setProperty('overflow', 'visible', 'important');
-    el.style.removeProperty('height');
-
-    // 祖先上的 aria-hidden="true" 会让 walker 整棵剪枝（如 WIRED 的 pullquote）。
-    // 只清包含 paywall 正文的祖先链，不动无关元素。
-    let parent: Element | null = el.parentElement;
-    const stop: Element | null = root instanceof Element ? root : doc.body;
-    while (parent && parent !== stop && parent !== doc.documentElement) {
-      if (parent.getAttribute('aria-hidden') === 'true') {
-        parent.removeAttribute('aria-hidden');
-      }
-      parent = parent.parentElement;
-    }
-  }
-}
-
 /**
- * 隐藏文章根节点之外的弹窗 / overlay / cookie banner。
+ * 动态弹层猎手（Dynamic Overlay Hider）
  *
- * walker 只遍历 effectiveRoot 子树, body 层级的 modal (登录弹窗、
- * cookie 同意浮层、newsletter 订阅弹窗等) 不会被遇到。这些元素
- * 会遮挡译文, 需要在翻译前单独标记为 data-fanyi-remove 隐藏掉。
- *
- * 用宽泛的 CSS 选择器先圈定候选, 再用 isOverlayElement 精确判定,
- * 避免对全文档做 getComputedStyle 扫描。
+ * 内容抽取只读页面，不在 prepareDocument / TreeWalker 阶段改变真实 DOM。
+ * 需要避免遮挡时，由 createOverlayHider 在翻译期间短暂隐藏明确识别出的弹层，
+ * 并在 stop() 时撤销本实例添加的标记。
  */
-function hideBodyOverlays(doc: Document, articleRoot: Element): void {
-  const candidates = doc.querySelectorAll(
-    '[class*="modal"], [class*="popup"], [class*="overlay"], ' +
-      '[class*="dialog"], [class*="backdrop"], [class*="lightbox"], ' +
-      '[class*="cookie"], [class*="poptin"], ' +
-      '[id*="modal"], [id*="popup"], [id*="overlay"], ' +
-      '[id*="dialog"], [id*="cookie"], [id*="poptin"], ' +
-      '[role="dialog"], [role="alertdialog"], ' +
-      // Poptins 等以 iframe(src 含 popt.in) 形式加载的全屏弹层。
-      'iframe[src*="popt.in"], ' +
-      // form action 指向 http:// 的订阅/搜索表单（Mixed Content 来源，
-      // 通常在侧边栏，不属于正文）。isOverlayElement 中的 form+http 规则
-      // 会精确判定，这里只做候选圈定。
-      'form[action^="http://"]',
-  );
-  for (const el of candidates) {
-    const tag = el.tagName.toLowerCase();
-    // 绝不隐藏 body / html / article 根节点本身
-    if (tag === 'body' || tag === 'html') continue;
-    if (articleRoot.contains(el)) continue;
-    if (el === articleRoot) continue;
-    // 绝不隐藏正文根的祖先（如 Drupal 的 dialog-off-canvas-main-canvas）：
-    // 它虽然类名含 dialog/overlay 被 isOverlayElement 判为弹窗，却是包裹 <main>
-    // 的整页容器，隐藏它会把整页内容一起藏掉 → 白屏。
-    if (el.contains(articleRoot)) continue;
-    if (el.hasAttribute('data-fanyi-remove')) continue;
-    // 跳过扩展端自身注入的 UI 元素（class 以 fanyi- 开头或为 selection-translator），
-    // 否则 hideBodyOverlays 的 [class*="overlay"] 会匹配到 .fanyi-status-overlay
-    // 并把它标记为 data-fanyi-remove，导致翻译过程中状态提示条被隐藏。
-    {
-      const cls = el.classList;
-      let isExtensionUi = cls.contains('selection-translator');
-      if (!isExtensionUi) {
-        for (let i = 0; i < cls.length; i++) {
-          if (cls[i]?.startsWith('fanyi-')) {
-            isExtensionUi = true;
-            break;
-          }
-        }
-      }
-      if (isExtensionUi) continue;
-    }
-    if (isOverlayElement(el)) {
-      el.setAttribute('data-fanyi-remove', 'true');
-    }
-  }
-}
 
-// =============================================================================
-// 动态弹层猎手（Dynamic Overlay Hider）
-// =============================================================================
-//
-// 问题：hideBodyOverlays() 只在翻译开始时同步跑一次。但 Poptins 等营销弹窗 /
-// 全屏通知层是页面脚本在**运行时动态注入**的（MIT Sloan 的
-// initiatePullPoptinsRequest() 即入口），往往恰好在点击翻译、正文翻译进行中
-// 才出现。它们盖住整页会造成"白屏"，而一次性 hideBodyOverlays 早已跑完，
-// 根本没机会捕获它们。
-//
-// 方案：翻译开始后持续监听 DOM，把新注入的 overlay/popup/modal/poptin 节点
-// 标记 data-fanyi-remove 隐藏（由 styles.ts 的 [data-fanyi-remove] 规则
-// display:none !important）。只监听 childList，且先用廉价 CSS 候选选择器收窄
-// 再调 isOverlayElement（避免对全树做 getComputedStyle），并对扩展自身 UI
-// （class 以 fanyi- 开头）直接跳过，不会误伤译文或状态提示条。
-
-/** 候选取子（与 hideBodyOverlays 对齐，再加 poptin）。先用它收窄，再调 isOverlayElement。 */
+// 页面脚本可能在翻译期间动态插入遮罩，因此只监听新增节点；内容提取本身保持只读。
+// 候选选择器只是快速收窄范围，最终是否隐藏由 isOverlayElement 做语义判断。
+/** 候选元素（包括通知/订阅关键词）；最终由 isOverlayElement 排除普通组件与访问门禁。 */
 const OVERLAY_CANDIDATE_SELECTOR =
   '[class*="modal"], [class*="popup"], [class*="overlay"], ' +
   '[class*="dialog"], [class*="backdrop"], [class*="lightbox"], ' +
-  '[class*="cookie"], [class*="poptin"], ' +
+  '[class*="cookie"], [class*="poptin"], [class*="notification"], ' +
+  '[class*="subscriber"], [class*="paywall"], [class*="subscription"], ' +
   '[id*="modal"], [id*="popup"], [id*="overlay"], ' +
-  '[id*="dialog"], [id*="cookie"], [id*="poptin"], ' +
+  '[id*="dialog"], [id*="cookie"], [id*="poptin"], [id*="notification"], ' +
+  '[id*="subscriber"], [id*="paywall"], [id*="subscription"], ' +
   '[role="dialog"], [role="alertdialog"], ' +
-  'iframe[src*="popt.in"], form[action^="http://"], ' +
-  PAYWALL_OVERLAY_SELECTOR;
+  'iframe[src*="popt.in"], form[action^="http://"]';
 
 export interface OverlayHider {
   start(): void;
@@ -927,6 +799,8 @@ export interface OverlayHider {
 
 export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
   let observer: MutationObserver | null = null;
+  // 只记录本实例实际添加的标记，stop() 不会删除页面或其他扩展预先设置的标记。
+  const markedElements = new Set<HTMLElement>();
 
   function isExtensionUi(el: Element): boolean {
     const cls = el.classList;
@@ -943,18 +817,13 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
     if (tag === 'body' || tag === 'html') return;
     if (el.hasAttribute('data-fanyi-remove')) return;
     if (isExtensionUi(el)) return;
-    // 订阅墙卡片位于 article 内部，isOverlayElement 会主动放行 article 内节点，
-    // 因此这里按选择器直接标记，不走通用 overlay 判定。
-    if (el.matches(PAYWALL_OVERLAY_SELECTOR)) {
-      el.setAttribute('data-fanyi-remove', 'true');
-      return;
-    }
     // 跳过正文根的祖先（如 Drupal 的 dialog-off-canvas-main-canvas），避免隐藏
     // 整页容器 → 白屏。动态注入的弹层（Poptins 等）通常是 body 的直接子节点，
     // 不会命中所指的祖先，因此这条保护不会误伤真正的弹层。
     if (articleRoot && el !== articleRoot && el.contains(articleRoot)) return;
     if (isOverlayElement(el)) {
       el.setAttribute('data-fanyi-remove', 'true');
+      markedElements.add(el);
     }
   }
 
@@ -974,7 +843,7 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
   return {
     start() {
       if (observer) return;
-      // 兜底：启动时先扫一遍已存在的 poptin 弹层（可能在 hideBodyOverlays 之后才注入）。
+      // 启动时扫描已存在的候选弹层，随后再监听本次翻译期间新增的节点。
       try {
         for (const el of Array.from(
           document.querySelectorAll(OVERLAY_CANDIDATE_SELECTOR),
@@ -997,6 +866,10 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
         observer.disconnect();
         observer = null;
       }
+      for (const el of markedElements) {
+        el.removeAttribute('data-fanyi-remove');
+      }
+      markedElements.clear();
     },
   };
 }
@@ -1069,6 +942,19 @@ function walkDataIsland(
 }
 
 /**
+ * 页面数据岛可能包含未展示的文章字段。只有页面没有可见正文时才会尝试使用，
+ * 但若 DOM 明确标识了付费/订阅门禁，就不从隐藏 JSON 中回填正文。
+ */
+function documentHasAccessGate(doc: Document): boolean {
+  const selector = [
+    '[class]', '[id]', '[data-testid]', '[data-qa]',
+    '[data-paywall]', '[data-gate]', '[data-access]', '[aria-label]',
+    '[role="dialog"]', '[role="alertdialog"]',
+  ].join(',');
+  return Array.from(doc.querySelectorAll(selector)).some((el) => isAccessGateElement(el, true));
+}
+
+/**
  * 从 SPA 数据岛提取正文 TextBlock。
  *
  * 候选 script（按优先级）：
@@ -1080,6 +966,8 @@ function walkDataIsland(
  * 不修改 DOM，返回的 xpath 是占位符 `/data-island/[i]`。
  */
 export function extractFromDataIsland(doc: Document): TextBlock[] {
+  if (documentHasAccessGate(doc)) return [];
+
   const candidates: string[] = [];
 
   // 优先级 1：Next.js
@@ -1156,17 +1044,6 @@ export function prepareDocument(root: Document | Element, pageUrl?: string): {
   const effectiveRoot: Element =
     rootOrContent instanceof Element ? rootOrContent : rootOrContent.element;
 
-  // 订阅墙：先让 SSR 里已存在的 .paywall 正文可见，并隐藏遮挡层。
-  // 必须在 extractBlocks 之前执行，否则被隐藏的正文会被 isElementHidden 丢掉。
-  revealPaywall(root);
-
-  // 隐藏文章根节点之外的弹窗 / overlay / cookie banner。
-  // walker 只遍历 effectiveRoot 子树, body 层级的 modal (如登录弹窗、
-  // cookie 同意浮层) 不会被遇到, 需要在这里单独清理, 否则会遮挡译文。
-  if (root instanceof Document) {
-    hideBodyOverlays(root, effectiveRoot);
-  }
-
   // 正文分散在多个兄弟节点时，按 scope 抽取，跳过共同祖先里的非正文节点。
   const scope = rootOrContent instanceof Element ? undefined : rootOrContent.scope;
   let blocks = scope && scope.length > 0
@@ -1193,6 +1070,11 @@ export function prepareDocument(root: Document | Element, pageUrl?: string): {
   // script 里。body fallback 仍 0 块时，从结构化数据提取正文。
   // 回归 case: vercel.com 文档站、部分 Next.js SSR 站点首屏未 hydrate。
   if (blocks.length === 0 && root instanceof Document) {
+    if (documentHasAccessGate(root)) {
+      throw new Error(
+        '检测到订阅或访问门禁。扩展只翻译网页当前已授权展示的正文，不会从隐藏数据中提取受限内容。请先在网站完成登录/订阅验证，并确认正文正常显示后重试。',
+      );
+    }
     blocks = extractFromDataIsland(root);
   }
 
