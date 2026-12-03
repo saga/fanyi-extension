@@ -232,6 +232,16 @@ export function getStyles(isMobile: boolean): string {
       pointer-events: none !important;
     }
 
+    /* 订阅墙正文：页面脚本用 .paywall 隐藏的段落恢复可见（SSR 已含全文） */
+    [data-fanyi-paywall-revealed="true"] {
+      display: revert !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      filter: none !important;
+      max-height: none !important;
+      overflow: visible !important;
+    }
+
     /* 动态注入的通知/订阅弹窗兜底隐藏（InfoWorld 等站点的 subscribers notification prompt） */
     [class*="notification"], [id*="notification"],
     [class*="subscribers"], [id*="subscribers"],

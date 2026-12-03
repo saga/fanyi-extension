@@ -770,6 +770,71 @@ function findArticleRoot(doc: Document, pageUrlOverride?: string): ContentRoot {
   return bodyCandidate;
 }
 
+// =============================================================================
+// 订阅墙解除（WIRED / Condé Nast Big Story 等）
+// =============================================================================
+//
+// 这类页面把全文直接输出在 SSR HTML 里（正文段落带 class="paywall"），
+// 前端脚本再注入遮挡层并把 .paywall 节点隐藏。只删遮挡层不够——正文仍抓不到，
+// 必须在 extractBlocks 之前把 .paywall 恢复可见。
+//
+// 遮挡层（modal / 底栏 / 正文内营销卡片）由 querySelector 命中后标记
+// data-fanyi-remove，复用 styles.ts 已有的隐藏规则；正文节点则打上
+// data-fanyi-paywall-revealed，并就地清除 display/visibility/filter 等隐藏样式。
+
+const PAYWALL_OVERLAY_SELECTOR = [
+  '.paywall-modal',
+  '.paywall-bar',
+  '[data-testid="PaywallInlineBarrierWrapper"]',
+  '.PaywallInlineBarrierWithWrapperGrid',
+  '.consumer-marketing-unit--paywall-inline-barrier',
+  '.consumer-marketing-unit--paywall-modal-full-barrier',
+].join(', ');
+
+/** 按元素本身语义恢复默认 display，避免把 span 强制成 block 破坏行内排版。 */
+function paywallDisplay(el: HTMLElement): string {
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'span' || tag === 'a' || tag === 'em' || tag === 'strong') return 'inline';
+  return 'block';
+}
+
+/** 解除订阅墙：隐藏遮挡层 + 恢复被前端脚本藏起来的正文。 */
+export function revealPaywall(root: Document | Element): void {
+  const doc = root instanceof Document ? root : root.ownerDocument;
+  if (!doc) return;
+
+  for (const el of Array.from(root.querySelectorAll(PAYWALL_OVERLAY_SELECTOR))) {
+    if (el.hasAttribute('data-fanyi-remove')) continue;
+    el.setAttribute('data-fanyi-remove', 'true');
+  }
+
+  for (const el of Array.from(root.querySelectorAll('.paywall'))) {
+    if (el.hasAttribute('data-fanyi-paywall-revealed')) continue;
+    el.setAttribute('data-fanyi-paywall-revealed', 'true');
+
+    if (!(el instanceof HTMLElement)) continue;
+    el.removeAttribute('hidden');
+    el.style.setProperty('display', paywallDisplay(el), 'important');
+    el.style.setProperty('visibility', 'visible', 'important');
+    el.style.setProperty('opacity', '1', 'important');
+    el.style.setProperty('filter', 'none', 'important');
+    el.style.setProperty('max-height', 'none', 'important');
+    el.style.setProperty('overflow', 'visible', 'important');
+    el.style.removeProperty('height');
+
+    // 祖先上的 aria-hidden="true" 会让 walker 整棵剪枝（如 WIRED 的 pullquote）。
+    // 只清包含 paywall 正文的祖先链，不动无关元素。
+    let parent: Element | null = el.parentElement;
+    const stop: Element | null = root instanceof Element ? root : doc.body;
+    while (parent && parent !== stop && parent !== doc.documentElement) {
+      if (parent.getAttribute('aria-hidden') === 'true') {
+        parent.removeAttribute('aria-hidden');
+      }
+      parent = parent.parentElement;
+    }
+  }
+}
+
 /**
  * 隐藏文章根节点之外的弹窗 / overlay / cookie banner。
  *
@@ -852,7 +917,8 @@ const OVERLAY_CANDIDATE_SELECTOR =
   '[id*="modal"], [id*="popup"], [id*="overlay"], ' +
   '[id*="dialog"], [id*="cookie"], [id*="poptin"], ' +
   '[role="dialog"], [role="alertdialog"], ' +
-  'iframe[src*="popt.in"], form[action^="http://"]';
+  'iframe[src*="popt.in"], form[action^="http://"], ' +
+  PAYWALL_OVERLAY_SELECTOR;
 
 export interface OverlayHider {
   start(): void;
@@ -877,6 +943,12 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
     if (tag === 'body' || tag === 'html') return;
     if (el.hasAttribute('data-fanyi-remove')) return;
     if (isExtensionUi(el)) return;
+    // 订阅墙卡片位于 article 内部，isOverlayElement 会主动放行 article 内节点，
+    // 因此这里按选择器直接标记，不走通用 overlay 判定。
+    if (el.matches(PAYWALL_OVERLAY_SELECTOR)) {
+      el.setAttribute('data-fanyi-remove', 'true');
+      return;
+    }
     // 跳过正文根的祖先（如 Drupal 的 dialog-off-canvas-main-canvas），避免隐藏
     // 整页容器 → 白屏。动态注入的弹层（Poptins 等）通常是 body 的直接子节点，
     // 不会命中所指的祖先，因此这条保护不会误伤真正的弹层。
@@ -1083,6 +1155,10 @@ export function prepareDocument(root: Document | Element, pageUrl?: string): {
   const rootOrContent = root instanceof Document ? findArticleRoot(root, pageUrl) : root;
   const effectiveRoot: Element =
     rootOrContent instanceof Element ? rootOrContent : rootOrContent.element;
+
+  // 订阅墙：先让 SSR 里已存在的 .paywall 正文可见，并隐藏遮挡层。
+  // 必须在 extractBlocks 之前执行，否则被隐藏的正文会被 isElementHidden 丢掉。
+  revealPaywall(root);
 
   // 隐藏文章根节点之外的弹窗 / overlay / cookie banner。
   // walker 只遍历 effectiveRoot 子树, body 层级的 modal (如登录弹窗、
