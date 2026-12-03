@@ -10,11 +10,11 @@ import { createOverlayHider } from '../entrypoints/utils/contentHelper';
  * 旧代码会把它标记 data-fanyi-remove，而扩展注入的 [data-fanyi-remove]{display:none}
  * 会把整个页面容器（连同正文）一起隐藏 → 白屏。
  *
- * 修复：hideBodyOverlays / createOverlayHider 必须跳过"正文根的祖先"。
+ * 修复：prepareDocument / createOverlayHider 必须跳过"正文根的祖先"。
  * 本测试用 jsdom 构造上述结构，断言：
  *   - 包裹 <main> 的整页容器（祖先）不被标记；
  *   - 正文 <main> 本身不被标记；
- *   - 真正的浮层（poptin / cookie）仍被标记（回归安全）。
+ *   - 真正的浮层仅在 Overlay Hider 启动期间标记，停止后恢复。
  */
 
 function buildDrupalLikeDom() {
@@ -33,10 +33,10 @@ function buildDrupalLikeDom() {
   `;
 }
 
-describe('hideBodyOverlays 祖先保护（经 prepareDocument 触发）', () => {
+describe('prepareDocument 页面只读（Overlay 不在抽取阶段隐藏）', () => {
   beforeEach(() => buildDrupalLikeDom());
 
-  it('不隐藏正文根的祖先容器，但仍隐藏真正的浮层', () => {
+  it('抽取阶段不标记正文根祖先或真实浮层', () => {
     const wrapper = document.getElementById('wrapper')!;
     const article = document.getElementById('article')!;
     const poptin = document.getElementById('poptin')!;
@@ -51,9 +51,9 @@ describe('hideBodyOverlays 祖先保护（经 prepareDocument 触发）', () => 
     expect(wrapper.hasAttribute('data-fanyi-remove')).toBe(false);
     // 正文根本身不得被标记
     expect(article.hasAttribute('data-fanyi-remove')).toBe(false);
-    // 真正的浮层仍被标记（回归安全：清理逻辑仍生效）
-    expect(poptin.hasAttribute('data-fanyi-remove')).toBe(true);
-    expect(cookie.hasAttribute('data-fanyi-remove')).toBe(true);
+    // prepareDocument 只提取内容，不应修改任何真实页面的隐藏标记。
+    expect(poptin.hasAttribute('data-fanyi-remove')).toBe(false);
+    expect(cookie.hasAttribute('data-fanyi-remove')).toBe(false);
 
     // 正文未被隐藏，抽取应正常产出块
     expect(result.blocks.length).toBeGreaterThan(0);
@@ -83,8 +83,11 @@ describe('createOverlayHider 祖先保护（动态浮层猎手）', () => {
     // MutationObserver 回调是微任务，给一点时间
     return new Promise<void>((resolve) => {
       setTimeout(() => {
-        expect(document.getElementById('poptin-late')!.hasAttribute('data-fanyi-remove')).toBe(true);
+        const late = document.getElementById('poptin-late')!;
+        expect(late.hasAttribute('data-fanyi-remove')).toBe(true);
         hider.stop();
+        expect(poptin.hasAttribute('data-fanyi-remove')).toBe(false);
+        expect(late.hasAttribute('data-fanyi-remove')).toBe(false);
         resolve();
       }, 50);
     });

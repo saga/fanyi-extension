@@ -715,12 +715,13 @@ const OVERLAY_PATTERNS = [
   { idPattern: /\bpopup\b|\bmodal\b|overlay|\bdialog\b/i },
   { role: 'dialog' },
 
-  // Substack / 订阅 / Newsletter
-  { classPattern: /subscription-popup|paywall|subscribe-popup|newsletter-modal/i },
+  // 明确的订阅营销弹窗。实际访问门禁由 isAccessGateElement 保护，不会被隐藏。
+  { classPattern: /subscribe-popup|newsletter-modal/i },
 
-  // 浏览器通知订阅弹窗（InfoWorld 等站点的 subscribers notification prompt）
-  { classPattern: /notification|notifications|push-notification|browser-notification|notification-prompt|subscribers/i },
-  { idPattern: /notification|notifications|push-notification|browser-notification|notification-prompt|subscribers/i },
+  // 通知类名称必须同时具备弹层语义，不能把 notification-center / subscribers-count
+  // 这类正常页面组件当作遮罩。
+  { classPattern: /(?:push[-_\s]?notification|browser[-_\s]?notification|notifications?|subscribers?)(?:[-_\s]+[\w-]+){0,2}[-_\s]+(?:popup|modal|overlay|prompt|banner|dialog)(?:$|[-_\s])/i },
+  { idPattern: /(?:push[-_\s]?notification|browser[-_\s]?notification|notifications?|subscribers?)(?:[-_\s]+[\w-]+){0,2}[-_\s]+(?:popup|modal|overlay|prompt|banner|dialog)(?:$|[-_\s])/i },
   { role: 'alertdialog' },
 
   // Poptins 等营销弹窗 / 全屏通知层（poptins.com）。MIT Sloan 等站点集成，
@@ -741,8 +742,7 @@ const OVERLAY_PATTERNS = [
     tag: 'div',
     styleCheck: (el: Element) => {
       if (!(el instanceof HTMLElement)) return false;
-      const pos = el.style?.position;
-      return pos === 'fixed' || pos === 'sticky';
+      return isPopupByStyle(el);
     },
   },
 
@@ -817,13 +817,59 @@ export function isLowPriorityElement(el: Element): boolean {
 }
 
 /**
+ * 判断节点是否为订阅/付费访问门禁。该判断只用于避免扩展隐藏门禁或从
+ * 页面数据岛读取受限正文，不会尝试改变网站的访问状态。
+ */
+const ACCESS_GATE_PATTERN =
+  /(?:^|[^a-z])(?:paywall|metered[-_\s]?(?:access|content)|subscriber[-_\s]?(?:only|popup|modal|gate|required)|members?[-_\s]?(?:only|popup|modal|gate|required)|subscription[-_\s]?(?:gate|wall|required|popup|modal)|premium[-_\s]?(?:gate|content)|content[-_\s]?gate|paid[-_\s]?members?[-_\s]?only)(?:$|[^a-z])/i;
+
+const ACCESS_GATE_VALUES = /^(?:true|1|paid|subscriber|subscribers|member|members|premium|restricted|metered|locked|required)$/i;
+const ACCESS_GATE_TEXT_PATTERN =
+  /subscribe to (?:continue|read|unlock)|members? only|paid subscribers? only|premium content|subscription required|sign in to (?:continue|read)/i;
+
+export function isAccessGateElement(el: Element, includeContentRoots = false): boolean {
+  // 文章/页面根节点可以带有 has-paywall、paid-content 等状态类；只要正文已在
+  // DOM 中正常呈现，就不应因为根容器的状态类而跳过整篇文章。
+  const isContentRoot = el.matches('article, main, [role="main"], [role="article"]');
+  if (isContentRoot && !includeContentRoots) return false;
+
+  const className = el.getAttribute('class') || '';
+  const id = el.getAttribute('id') || '';
+  const semanticAttributes = [
+    el.getAttribute('data-testid'),
+    el.getAttribute('data-qa'),
+    el.getAttribute('aria-label'),
+  ].filter((value): value is string => !!value);
+  if (ACCESS_GATE_PATTERN.test([className, id, ...semanticAttributes].join(' '))) {
+    return true;
+  }
+
+  const explicitMarker = ['data-paywall', 'data-gate', 'data-access'].some((name) => {
+    const value = el.getAttribute(name)?.trim();
+    return !!value && ACCESS_GATE_VALUES.test(value);
+  });
+  if (explicitMarker) return true;
+
+  // 只有明确的 dialog/modal 容器才读取短文本线索，避免扫描整篇正文并误判。
+  const role = el.getAttribute('role');
+  const dialogLike =
+    role === 'dialog' ||
+    role === 'alertdialog' ||
+    el.getAttribute('aria-modal') === 'true' ||
+    /(?:modal|popup|paywall|subscrib|member|premium)/i.test(className + ' ' + id);
+  if (!dialogLike) return false;
+  return ACCESS_GATE_TEXT_PATTERN.test((el.textContent || '').slice(0, 800));
+}
+
+/**
  * 是否为弹窗 / overlay / cookie banner 等遮挡性元素。
- * 这些元素会直接被隐藏（display: none）。
+ * 访问门禁不是可清理的营销遮罩，必须由网站保持原样。
  *
  * 注意：article / main 内部的容器即使 class 含 "overlay" 也很可能是
  * 站点 CMS 包装（如 Substack 的 .overlay-zrMCxn），不在此列。
  */
 export function isOverlayElement(el: Element): boolean {
+  if (isAccessGateElement(el)) return false;
   const inArticle = el.closest('article, main, [role="main"], [role="article"]');
   if (inArticle) return false;
 

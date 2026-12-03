@@ -586,6 +586,24 @@ describe('prepareDocument data island integration', () => {
     document.body.innerHTML = '';
   });
 
+  it('does not extract hidden SPA data when the page contains a subscription gate', () => {
+    const hiddenArticleBody =
+      'This is a restricted article body stored only in page JSON and not authorized for display.';
+    document.body.innerHTML = `
+      <div class="paywall-modal" role="dialog">
+        <h2>Members only</h2>
+        <p>Subscribe to read the full article.</p>
+      </div>
+      <div id="__next"></div>
+      <script id="__NEXT_DATA__" type="application/json">
+        ${JSON.stringify({ props: { pageProps: { articleBody: hiddenArticleBody } } })}
+      </script>
+    `;
+
+    expect(() => prepareDocument(document)).toThrow('检测到订阅或访问门禁');
+    expect(extractFromDataIsland(document)).toEqual([]);
+  });
+
   it('falls back to data island when DOM is empty skeleton', () => {
     // SPA 首屏：DOM 是空骨架，正文全在 __NEXT_DATA__
     const articleBody =

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { extractBlocks, findBlockNode, buildNodeMap, collapseSpacedText } from '../entrypoints/utils/blockExtractor';
-import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden } from '../entrypoints/utils/blockExtractor/rules';
+import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, isAccessGateElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden } from '../entrypoints/utils/blockExtractor/rules';
 import { applyBlockTranslation } from '../entrypoints/utils/translationDisplay';
 
 // Mock matchSiteRule for shouldSkipBySiteRules tests
@@ -852,6 +852,10 @@ describe('blockExtractor - noise safe valve (5000 chars)', () => {
 });
 
 describe('blockExtractor - short pattern word boundary (\\b)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
   // LOW_PRIORITY_PATTERNS / OVERLAY_PATTERNS 用 regex 在原始 className 上匹配，
   // 短模式 (≤6 字符) 若无 \b 会误伤超集词：
   //   - "share" 误伤 "shareholder-content"
@@ -880,6 +884,54 @@ describe('blockExtractor - short pattern word boundary (\\b)', () => {
     const el = document.createElement('div');
     el.className = 'promontory-view';
     expect(isLowPriorityElement(el)).toBe(false);
+  });
+
+  it('does not treat regular notification widgets as overlays', () => {
+    const notification = document.createElement('div');
+    notification.className = 'notification-center';
+    const subscribers = document.createElement('div');
+    subscribers.id = 'subscribers-count';
+    document.body.append(notification, subscribers);
+    expect(isOverlayElement(notification)).toBe(false);
+    expect(isOverlayElement(subscribers)).toBe(false);
+  });
+
+  it('recognizes notification prompts only when they have popup semantics', () => {
+    const prompt = document.createElement('div');
+    prompt.className = 'browser-notification-prompt';
+    document.body.appendChild(prompt);
+    expect(isOverlayElement(prompt)).toBe(true);
+  });
+
+  it('does not hide or translate explicit subscription access gates', () => {
+    const gate = document.createElement('div');
+    gate.className = 'paywall-modal';
+    gate.innerHTML = '<p>This article is for members only and is restricted.</p>';
+    document.body.appendChild(gate);
+    expect(isAccessGateElement(gate)).toBe(true);
+    expect(isOverlayElement(gate)).toBe(false);
+    expect(extractBlocks(document).some((block) => block.text.includes('members only'))).toBe(false);
+  });
+
+  it('keeps visible content in an article container that carries a paywall state class', () => {
+    document.body.innerHTML = `
+      <article class="has-paywall">
+        <h1>Paid article title shown to the signed-in reader</h1>
+        <p>The article text is already rendered and visible in the current page.</p>
+      </article>
+    `;
+    const article = document.querySelector('article')!;
+    expect(isAccessGateElement(article)).toBe(false);
+    expect(extractBlocks(document).some((block) => block.text.includes('already rendered and visible'))).toBe(true);
+  });
+
+  it('detects a modal access gate from its explicit dialog copy', () => {
+    const gate = document.createElement('div');
+    gate.setAttribute('role', 'dialog');
+    gate.innerHTML = '<h2>Members only</h2><p>Subscribe to read the full article.</p>';
+    document.body.appendChild(gate);
+    expect(isAccessGateElement(gate)).toBe(true);
+    expect(isOverlayElement(gate)).toBe(false);
   });
 
   it('isOverlayElement does NOT match "dialogue-script" (\\bdialog\\b)', () => {

@@ -174,6 +174,7 @@ export {
   isContentEditable,
   hasTranslateBlockClass,
   isOverlayElement,
+  isAccessGateElement,
 } from './rules';
 
 import { logger } from '../../../utils/logger';
