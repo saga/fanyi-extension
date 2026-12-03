@@ -184,7 +184,7 @@ describe('translateViaServer', () => {
     const oversizedScript = document.createElement('script');
     oversizedScript.type = 'text/javascript';
     oversizedScript.id = 'oversized-test-script';
-    oversizedScript.textContent = 'oversized-payload-'.repeat(240_000);
+    oversizedScript.textContent = '/*' + 'oversized-payload-'.repeat(240_000) + '*/';
     document.body.appendChild(oversizedScript);
 
     const jsonData = document.createElement('script');
