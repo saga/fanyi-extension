@@ -10,11 +10,11 @@ import { createOverlayHider } from '../entrypoints/utils/contentHelper';
  * 旧代码会把它标记 data-fanyi-remove，而扩展注入的 [data-fanyi-remove]{display:none}
  * 会把整个页面容器（连同正文）一起隐藏 → 白屏。
  *
- * 修复：hideBodyOverlays / createOverlayHider 必须跳过"正文根的祖先"。
+ * 修复：prepareDocument / createOverlayHider 必须跳过"正文根的祖先"。
  * 本测试用 jsdom 构造上述结构，断言：
  *   - 包裹 <main> 的整页容器（祖先）不被标记；
  *   - 正文 <main> 本身不被标记；
- *   - 真正的浮层（poptin / cookie）仍被标记（回归安全）。
+ *   - 真正的浮层仅在 Overlay Hider 启动期间标记，停止后恢复。
  */
 
 function buildDrupalLikeDom() {
