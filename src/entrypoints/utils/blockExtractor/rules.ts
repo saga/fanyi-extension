@@ -851,7 +851,7 @@ export function isAccessGateElement(el: Element): boolean {
     role === 'dialog' ||
     role === 'alertdialog' ||
     el.getAttribute('aria-modal') === 'true' ||
-    /(?:modal|paywall|subscription|subscriber|premium)/i.test(className + ' ' + id);
+    /(?:modal|popup|paywall|subscrib|member|premium)/i.test(className + ' ' + id);
   if (!dialogLike) return false;
   return ACCESS_GATE_TEXT_PATTERN.test((el.textContent || '').slice(0, 800));
 }
