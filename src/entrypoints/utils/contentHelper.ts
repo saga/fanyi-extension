@@ -845,7 +845,7 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
   return {
     start() {
       if (observer) return;
-      // 兜底：启动时先扫一遍已存在的 poptin 弹层（可能在 hideBodyOverlays 之后才注入）。
+      // 启动时扫描已存在的候选弹层，随后再监听本次翻译期间新增的节点。
       try {
         for (const el of Array.from(
           document.querySelectorAll(OVERLAY_CANDIDATE_SELECTOR),
