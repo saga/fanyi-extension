@@ -19,7 +19,7 @@
 - [x] **P0 — 恢复页面 DOM**：Overlay Hider 只清理自己添加的 `data-fanyi-remove` 标记；停止时恢复节点。避免 `prepareDocument()` 在文本抽取阶段产生不可撤销的页面副作用；抽取成功后再启动 Overlay Hider。
 - [x] **P1 — 安全压缩快照**：大 HTML 只删除可执行 JavaScript 类型的 `script`，保留 `application/json`、`application/ld+json`、Next/Nuxt 数据岛等非执行数据块。
 - [x] **P1 — 回归测试**：覆盖正常通知组件保留、明确弹窗识别、访问门禁不隐藏、Hider stop 恢复 DOM、大 HTML 中可执行脚本移除但 JSON 数据脚本保留、原页面 DOM 不被快照处理修改。
-- [ ] **P1 — 验证与合并**：运行相关 Vitest、TypeScript compile、构建；检查 GitHub Actions 结果，通过后合并到 `main` 并更新本计划。
+- [x] **P1 — 验证与合并**：运行相关 Vitest、TypeScript compile、构建；检查 GitHub Actions 结果，通过后合并到 `main` 并更新本计划。
 
 ## 安全边界
 
@@ -30,3 +30,5 @@
 - 2026-12-03：完成基线代码检查；开始按本计划实施。
 
 - 2026-12-03：完成代码修改与回归测试补充；初次 CI 类型检查通过，Vitest 发现测试夹具中的超大 JS 字符串不是合法脚本，已改为合法 JS 注释；等待最新提交的完整 CI 复验。
+
+- 2026-12-03：CI #1299 全部通过（共享模块检查、TypeScript、868+ 单元测试、Chrome 构建、Firefox 构建）；PR #26 已 squash merge 到 `main`，合并提交 `71f4030db907b4f602a6a147198230b464f02fcf`。
