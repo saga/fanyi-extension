@@ -909,6 +909,18 @@ describe('blockExtractor - short pattern word boundary (\\b)', () => {
     expect(extractBlocks(document).some((block) => block.text.includes('members only'))).toBe(false);
   });
 
+  it('keeps visible content in an article container that carries a paywall state class', () => {
+    document.body.innerHTML = `
+      <article class="has-paywall">
+        <h1>Paid article title shown to the signed-in reader</h1>
+        <p>The article text is already rendered and visible in the current page.</p>
+      </article>
+    `;
+    const article = document.querySelector('article')!;
+    expect(isAccessGateElement(article)).toBe(false);
+    expect(extractBlocks(document).some((block) => block.text.includes('already rendered and visible'))).toBe(true);
+  });
+
   it('detects a modal access gate from its explicit dialog copy', () => {
     const gate = document.createElement('div');
     gate.setAttribute('role', 'dialog');
