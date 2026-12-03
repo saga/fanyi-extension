@@ -36,7 +36,7 @@ function buildDrupalLikeDom() {
 describe('prepareDocument 页面只读（Overlay 不在抽取阶段隐藏）', () => {
   beforeEach(() => buildDrupalLikeDom());
 
-  it('不隐藏正文根的祖先容器，但仍隐藏真正的浮层', () => {
+  it('抽取阶段不标记正文根祖先或真实浮层', () => {
     const wrapper = document.getElementById('wrapper')!;
     const article = document.getElementById('article')!;
     const poptin = document.getElementById('poptin')!;
