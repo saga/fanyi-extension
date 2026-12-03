@@ -72,6 +72,19 @@ describe('createOverlayHider (Poptins 等动态弹层隐藏)', () => {
     expect(popup.hasAttribute('data-fanyi-remove')).toBe(false);
   });
 
+  it('does not remove a pre-existing site-owned marker', () => {
+    const siteMarker = document.createElement('div');
+    siteMarker.className = 'poptin-modal';
+    siteMarker.setAttribute('data-fanyi-remove', 'true');
+    document.body.appendChild(siteMarker);
+
+    hider = createOverlayHider();
+    hider.start();
+    hider.stop();
+
+    expect(siteMarker.getAttribute('data-fanyi-remove')).toBe('true');
+  });
+
 
 
 });
