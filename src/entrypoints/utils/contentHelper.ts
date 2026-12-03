@@ -951,6 +951,7 @@ function documentHasAccessGate(doc: Document): boolean {
   const selector = [
     '[class]', '[id]', '[data-testid]', '[data-qa]',
     '[data-paywall]', '[data-gate]', '[data-access]', '[aria-label]',
+    '[role="dialog"]', '[role="alertdialog"]',
   ].join(',');
   return Array.from(doc.querySelectorAll(selector)).some(isAccessGateElement);
 }
