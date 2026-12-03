@@ -778,8 +778,6 @@ function findArticleRoot(doc: Document, pageUrlOverride?: string): ContentRoot {
  * 并在 stop() 时撤销本实例添加的标记。
  */
 
-
-//
 // 页面脚本可能在翻译期间动态插入遮罩，因此只监听新增节点；内容提取本身保持只读。
 // 候选选择器只是快速收窄范围，最终是否隐藏由 isOverlayElement 做语义判断。
 /** 候选元素（包括通知/订阅关键词）；最终由 isOverlayElement 排除普通组件与访问门禁。 */
