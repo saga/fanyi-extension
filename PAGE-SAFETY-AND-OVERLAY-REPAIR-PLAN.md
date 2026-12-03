@@ -13,12 +13,12 @@
 
 ## 修改清单
 
-- [ ] **P0 — 移除全局通知隐藏 CSS**：删除按 class/id 子串隐藏 notification/subscribers 的规则，只保留扩展自己添加的显式标记样式。
-- [ ] **P0 — 收紧 Overlay 判定**：不再将普通 `notification`、`subscribers` 元素作为弹窗；只识别有明确 popup/modal/overlay/prompt/banner/dialog 语义的通知弹层。
-- [ ] **P0 — 尊重访问门禁**：识别明显的 paywall / subscriber-only / metered / subscription-gate 等访问门禁节点，不将它们标记隐藏、不从隐藏数据或网络响应中提取受限正文。只翻译当前页面正常展示且用户有权访问的内容。
-- [ ] **P0 — 恢复页面 DOM**：Overlay Hider 只清理自己添加的 `data-fanyi-remove` 标记；停止时恢复节点。避免 `prepareDocument()` 在文本抽取阶段产生不可撤销的页面副作用；抽取成功后再启动 Overlay Hider。
-- [ ] **P1 — 安全压缩快照**：大 HTML 只删除可执行 JavaScript 类型的 `script`，保留 `application/json`、`application/ld+json`、Next/Nuxt 数据岛等非执行数据块。
-- [ ] **P1 — 回归测试**：覆盖正常通知组件保留、明确弹窗识别、访问门禁不隐藏、Hider stop 恢复 DOM、大 HTML 中可执行脚本移除但 JSON 数据脚本保留、原页面 DOM 不被快照处理修改。
+- [x] **P0 — 移除全局通知隐藏 CSS**：删除按 class/id 子串隐藏 notification/subscribers 的规则，只保留扩展自己添加的显式标记样式。
+- [x] **P0 — 收紧 Overlay 判定**：不再将普通 `notification`、`subscribers` 元素作为弹窗；只识别有明确 popup/modal/overlay/prompt/banner/dialog 语义的通知弹层。
+- [x] **P0 — 尊重访问门禁**：识别明显的 paywall / subscriber-only / metered / subscription-gate 等访问门禁节点，不将它们标记隐藏、不从隐藏数据或网络响应中提取受限正文。只翻译当前页面正常展示且用户有权访问的内容。
+- [x] **P0 — 恢复页面 DOM**：Overlay Hider 只清理自己添加的 `data-fanyi-remove` 标记；停止时恢复节点。避免 `prepareDocument()` 在文本抽取阶段产生不可撤销的页面副作用；抽取成功后再启动 Overlay Hider。
+- [x] **P1 — 安全压缩快照**：大 HTML 只删除可执行 JavaScript 类型的 `script`，保留 `application/json`、`application/ld+json`、Next/Nuxt 数据岛等非执行数据块。
+- [x] **P1 — 回归测试**：覆盖正常通知组件保留、明确弹窗识别、访问门禁不隐藏、Hider stop 恢复 DOM、大 HTML 中可执行脚本移除但 JSON 数据脚本保留、原页面 DOM 不被快照处理修改。
 - [ ] **P1 — 验证与合并**：运行相关 Vitest、TypeScript compile、构建；检查 GitHub Actions 结果，通过后合并到 `main` 并更新本计划。
 
 ## 安全边界
@@ -28,3 +28,5 @@
 ## 执行记录
 
 - 2026-12-03：完成基线代码检查；开始按本计划实施。
+
+- 2026-12-03：完成代码修改与回归测试补充；初次 CI 类型检查通过，Vitest 发现测试夹具中的超大 JS 字符串不是合法脚本，已改为合法 JS 注释；等待最新提交的完整 CI 复验。
