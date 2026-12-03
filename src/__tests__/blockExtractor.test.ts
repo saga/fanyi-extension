@@ -906,7 +906,7 @@ describe('blockExtractor - short pattern word boundary (\\b)', () => {
     document.body.appendChild(gate);
     expect(isAccessGateElement(gate)).toBe(true);
     expect(isOverlayElement(gate)).toBe(false);
-    expect(extractBlocks(gate).some((block) => block.text.includes('members only'))).toBe(false);
+    expect(extractBlocks(document).some((block) => block.text.includes('members only'))).toBe(false);
   });
 
   it('detects a modal access gate from its explicit dialog copy', () => {
