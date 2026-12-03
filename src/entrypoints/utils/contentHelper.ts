@@ -951,7 +951,7 @@ function documentHasAccessGate(doc: Document): boolean {
     '[data-paywall]', '[data-gate]', '[data-access]', '[aria-label]',
     '[role="dialog"]', '[role="alertdialog"]',
   ].join(',');
-  return Array.from(doc.querySelectorAll(selector)).some(isAccessGateElement);
+  return Array.from(doc.querySelectorAll(selector)).some((el) => isAccessGateElement(el, true));
 }
 
 /**
