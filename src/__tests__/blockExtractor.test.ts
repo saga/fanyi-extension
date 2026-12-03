@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { extractBlocks, findBlockNode, buildNodeMap, collapseSpacedText } from '../entrypoints/utils/blockExtractor';
-import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden } from '../entrypoints/utils/blockExtractor/rules';
+import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, isAccessGateElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden } from '../entrypoints/utils/blockExtractor/rules';
 import { applyBlockTranslation } from '../entrypoints/utils/translationDisplay';
 
 // Mock matchSiteRule for shouldSkipBySiteRules tests
@@ -880,6 +880,42 @@ describe('blockExtractor - short pattern word boundary (\\b)', () => {
     const el = document.createElement('div');
     el.className = 'promontory-view';
     expect(isLowPriorityElement(el)).toBe(false);
+  });
+
+  it('does not treat regular notification widgets as overlays', () => {
+    const notification = document.createElement('div');
+    notification.className = 'notification-center';
+    const subscribers = document.createElement('div');
+    subscribers.id = 'subscribers-count';
+    document.body.append(notification, subscribers);
+    expect(isOverlayElement(notification)).toBe(false);
+    expect(isOverlayElement(subscribers)).toBe(false);
+  });
+
+  it('recognizes notification prompts only when they have popup semantics', () => {
+    const prompt = document.createElement('div');
+    prompt.className = 'browser-notification-prompt';
+    document.body.appendChild(prompt);
+    expect(isOverlayElement(prompt)).toBe(true);
+  });
+
+  it('does not hide or translate explicit subscription access gates', () => {
+    const gate = document.createElement('div');
+    gate.className = 'paywall-modal';
+    gate.innerHTML = '<p>This article is for members only and is restricted.</p>';
+    document.body.appendChild(gate);
+    expect(isAccessGateElement(gate)).toBe(true);
+    expect(isOverlayElement(gate)).toBe(false);
+    expect(extractBlocks(gate).some((block) => block.text.includes('members only'))).toBe(false);
+  });
+
+  it('detects a modal access gate from its explicit dialog copy', () => {
+    const gate = document.createElement('div');
+    gate.setAttribute('role', 'dialog');
+    gate.innerHTML = '<h2>Members only</h2><p>Subscribe to read the full article.</p>';
+    document.body.appendChild(gate);
+    expect(isAccessGateElement(gate)).toBe(true);
+    expect(isOverlayElement(gate)).toBe(false);
   });
 
   it('isOverlayElement does NOT match "dialogue-script" (\\bdialog\\b)', () => {
