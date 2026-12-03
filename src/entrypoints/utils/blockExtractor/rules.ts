@@ -825,7 +825,7 @@ const ACCESS_GATE_PATTERN =
 
 const ACCESS_GATE_VALUES = /^(?:true|1|paid|subscriber|subscribers|member|members|premium|restricted|metered|locked|required)$/i;
 const ACCESS_GATE_TEXT_PATTERN =
-  /\\b(?:subscribe to (?:continue|read|unlock)|members? only|paid subscribers? only|premium content|subscription required|sign in to (?:continue|read))\\b/i;
+  /\b(?:subscribe to (?:continue|read|unlock)|members? only|paid subscribers? only|premium content|subscription required|sign in to (?:continue|read))\b/i;
 
 export function isAccessGateElement(el: Element): boolean {
   const className = el.getAttribute('class') || '';
