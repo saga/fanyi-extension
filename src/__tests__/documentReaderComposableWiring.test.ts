@@ -381,7 +381,7 @@ describe('reader toolbar literary reasoning policy', () => {
       resolve(process.cwd(), 'src/entrypoints/document/App.vue'),
       'utf8',
     );
-    expect(app).toContain("state.value.error = '未开始翻译：本机项目中的原文版本与当前文档不同。");
+    expect(app).toContain("state.value.error = '未开始翻译：本机项目中的原文版本与当前作品不同。");
     expect(app).toContain("state.value.error = '未开始翻译：无法确认本机服务项目。");
   });
 

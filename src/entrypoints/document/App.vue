@@ -1,7 +1,7 @@
 <template>
   <div class="doc-page" :class="{ 'is-empty': !doc }" :style="documentStyleVars">
     <header class="doc-header">
-      <h1>文档翻译</h1>
+      <h1>文学小说翻译</h1>
       <div class="header-actions">
         <button v-if="doc" class="btn ghost" @click="resetAll">换一个文件</button>
       </div>
@@ -69,7 +69,7 @@
 
     <!-- 4. 已解析：Tab 导航 + 控制条 + 正文 -->
     <template v-if="doc">
-      <nav class="tabs" aria-label="文档功能分区">
+      <nav class="tabs" aria-label="文学功能分区">
         <button class="tab" :class="{ active: activeTab === 'reading' }" @click="activeTab = 'reading'">阅读</button>
         <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">
           设置
@@ -363,14 +363,14 @@
       <section class="panel prompt-editor-panel">
         <div class="settings-heading">
           <div>
-            <h3>文档翻译 Prompt</h3>
-            <p class="muted small">这里显示当前文档使用的 System Prompt 和 User Prompt 模板。保存后仅影响后续请求；已有译文不会自动重写。强制重译当前页可绕过旧译文缓存。</p>
+            <h3>文学翻译 Prompt</h3>
+            <p class="muted small">这里显示当前作品使用的 System Prompt 和 User Prompt 模板。保存后仅影响后续请求；已有译文不会自动重写。强制重译当前页可绕过旧译文缓存。</p>
           </div>
         </div>
         <label class="prompt-editor-label">
           <span><strong>System Prompt</strong> · 系统指令</span>
           <textarea v-model="documentSystemPromptEditor" rows="12" spellcheck="false"
-            aria-label="文档 System Prompt"></textarea>
+            aria-label="文学 System Prompt"></textarea>
           <small class="muted">默认显示当前翻译类型与文风对应的内置系统指令。修改后会覆盖内置指令，包括其中的输出格式要求；请保留准确性、ID 和 JSON 结构约束。</small>
         </label>
         <details class="built-in-prompt-preview">
@@ -380,7 +380,7 @@
         <label class="prompt-editor-label">
           <span><strong>User Prompt</strong> · 用户消息模板</span>
           <textarea v-model="documentUserPromptEditor" rows="7" spellcheck="false"
-            aria-label="文档 User Prompt 模板"></textarea>
+            aria-label="文学 User Prompt 模板"></textarea>
           <small class="muted">在模板中使用双大括号包住 CONTENT 作为本批内容占位符。内容是包含片段 ID、原文和结构元数据的 JSON；不要删除占位符，否则系统会自动在末尾追加 JSON。</small>
         </label>
         <details class="built-in-prompt-preview">
@@ -954,7 +954,7 @@
         </div>
       </section>
       <section v-if="!literaryMode && !literaryStatus.enabled" class="panel">
-        <p class="muted small">当前文档未启用书籍翻译模式。EPUB / PDF 打开时默认启用；也可在本页上方勾选「实体一致性与文风审校」。</p>
+        <p class="muted small">当前作品未启用书籍翻译模式。EPUB / PDF 打开时默认启用；也可在本页上方勾选「实体一致性与文风审校」。</p>
       </section>
       </template>
 
@@ -1264,7 +1264,7 @@ const reviewStrengthHint = computed(() =>
 );
 const currentPageIndex = ref(0);
 const readerConfig = ref<Config | null>(null);
-/** 阅读页初译思考方式，直接读写同一份文档任务配置。 */
+/** 阅读页初译思考方式，直接读写同一份文学任务配置。 */
 const translationThinkingMode = computed(() =>
   readerConfig.value?.documentCodeBuddyTaskProfiles?.translation?.thinkingMode || 'enabled',
 );
@@ -1279,7 +1279,7 @@ const translationEffortLabel = computed(() => {
   };
   return labels[effort] || '低';
 });
-/** 当前文档对应的本机 workspace；阅读页与 Agent Tab 都从这里读写同一份 SQLite。 */
+/** 当前作品对应的本机 workspace；阅读页与 Agent Tab 都从这里读写同一份 SQLite。 */
 const workspaceProject = ref<any>(null);
 const workspaceActiveRun = ref<any>(null);
 const workspaceRunId = ref('');
@@ -1318,12 +1318,12 @@ let activeSessionIndexedDbWritable = false;
 const persistedTranslations = ref(new Map<string, string>());
 let persistenceQueue: Promise<void> = Promise.resolve();
 const readerRef = ref<HTMLElement | null>(null);
-/** 当前加载的原始 File：仅用于把原始 EPUB/PDF 备份进本机文档项目，不持久化到扩展配置。 */
+/** 当前加载的原始 File：仅用于把原始 EPUB/PDF 备份进本机文学项目，不持久化到扩展配置。 */
 const loadedSourceFile = ref<File | null>(null);
 /** 原始文本，json 导出回填时用。 */
 let rawText = '';
 /**
- * 文档术语表（解析后从正文抽出，专有名词不被翻错）。
+ * 作品术语表（解析后从正文抽出，专有名词不被翻错）。
  * 必须在 startTranslate / retry 之间复用同一份，否则重试批次与初次翻译的 cacheKey
  * 会不一致（P0：cacheKey 含 glossary hash），导致命中不到初次翻译的缓存，浪费 LLM。
  */
@@ -1331,8 +1331,8 @@ const glossary = ref<Glossary | undefined>(undefined);
 /** 保留真实上传文件名；PDF 标题可能从正文提取，不应覆盖文件名。 */
 let documentFileName = 'document';
 /**
- * Agent 面板常驻后，必须按文档内容身份而不是只按文件名重建实例。
- * 同名 EPUB/PDF 被重新打开时，新来源不能继承前一个文档的项目状态。
+ * Agent 面板常驻后，必须按作品内容身份而不是只按文件名重建实例。
+ * 同名 EPUB/PDF 被重新打开时，新来源不能继承前一个作品的项目状态。
  */
 const documentAgentWorkspaceKey = computed(() =>
   doc.value ? buildDocumentAgentSessionId(doc.value, documentFileName) : 'empty-document',
@@ -1351,7 +1351,7 @@ const {
   restoreSnapshot,
 } = useDocumentTranslation();
 
-/** 页级分页不改变原始片段顺序，导出仍以完整文档为准。 */
+/** 页级分页不改变原始片段顺序，导出仍以完整作品为准。 */
 const pages = computed(() => doc.value ? buildDocumentPages(doc.value) : []);
 const currentPage = computed(() => pages.value[currentPageIndex.value] ?? null);
 const visibleSegments = computed(() => currentPage.value?.segments ?? []);
@@ -1412,7 +1412,7 @@ const activeTab = ref<SavedDocumentTab>('reading');
 async function openModelComparison(): Promise<void> {
   const project = workspaceProject.value?.projectId ? workspaceProject.value : await ensureDocumentWorkspace();
   if (!project?.projectId) {
-    persistenceMessage.value = '无法初始化本机文档项目，暂时不能进行模型对比。';
+    persistenceMessage.value = '无法初始化本机文学项目，暂时不能进行模型对比。';
     return;
   }
   activeTab.value = 'model-comparison';
@@ -1724,7 +1724,7 @@ onUnmounted(() => {
 });
 
 onMounted(async () => {
-  // 文档翻译默认沿用 popup 的全局配置；恢复旧会话时，保存的语言选择仍由恢复逻辑覆盖。
+  // 文学翻译默认沿用 popup 的全局配置；恢复旧会话时，保存的语言选择仍由恢复逻辑覆盖。
   const config = await getConfig();
   readerConfig.value = config;
   sourceLang.value = config.documentSourceLang || 'auto';
@@ -1743,7 +1743,7 @@ onMounted(async () => {
   documentUserPromptEditor.value = documentUserPromptTemplate.value || BUILT_IN_USER_PROMPT_TEMPLATE;
   if (config.documentTranslationMode === 'literary') literaryMode.value = true;
   await refreshSavedSessionSummary();
-  // 文档页是可继续的工作区：有已保存会话时，刷新后直接还原，不要求用户再点一次“恢复阅读”。
+  // 文学页是可继续的工作区：有已保存会话时，刷新后直接还原，不要求用户再点一次“恢复阅读”。
   if (savedSessionSummary.value || localSessionSummary.value) {
     await restoreLastSession();
   }
@@ -1812,7 +1812,7 @@ async function applyReviewProposal(finding: LiteraryReviewFinding) {
   if (!doc.value || !finding.proposedTranslation?.trim()) return;
   const segmentExists = doc.value.segments.some((segment) => segment.id === finding.id);
   if (!segmentExists) {
-    persistenceMessage.value = '无法定位片段 ' + finding.id + '，当前文档可能已更换。';
+    persistenceMessage.value = '无法定位片段 ' + finding.id + '，当前作品可能已更换。';
     return;
   }
   // 文风候选一旦被用户采用，要同时成为 workspace 的人工版本，不能只留在阅读器缓存。
@@ -1877,14 +1877,14 @@ async function rereviewSegment(id: string) {
 function showReviewSegment(id: string) {
   const pageIndex = pages.value.findIndex((page) => page.segments.some((segment) => segment.id === id));
   if (pageIndex < 0) {
-    persistenceMessage.value = '当前文档中找不到片段 ' + id + '。';
+    persistenceMessage.value = '当前作品中找不到片段 ' + id + '。';
     return;
   }
   currentPageIndex.value = pageIndex;
   activeTab.value = 'reading';
 }
 
-/** 文档设置只更新文档专用配置，不写回网页/选中文本翻译配置。 */
+/** 文学设置只更新文学专用配置，不写回网页/选中文本翻译配置。 */
 function onTranslationSettingsUpdated(config: Config, changedFields: (keyof Config)[]) {
   readerConfig.value = config;
   if (changedFields.includes('documentSourceLang')) sourceLang.value = config.documentSourceLang;
@@ -1919,7 +1919,7 @@ watch([sourceLang, targetLang, literaryMode, () => JSON.stringify(glossary.value
 /**
  * 阅读页的快捷速度设置（审校并发）。
  *
- * 它写的是全局文档配置，和设置页里的配置是同一份数据；区别只是不必翻两层折叠面板。
+ * 它写的是全局文学配置，和设置页里的配置是同一份数据；区别只是不必翻两层折叠面板。
  * 服务端在新建 Run 时读取这份配置，所以对**下一次**运行生效，正在跑的 Run 不受影响。
  */
 async function saveDocumentSpeedSetting(patch: Partial<Config>) {
@@ -1941,7 +1941,7 @@ async function onTranslationThinkingModeChange(event: Event) {
   profiles.translation.thinkingMode = raw;
   await saveDocumentSpeedSetting({ documentCodeBuddyTaskProfiles: profiles });
   const labels: Record<string, string> = { disabled: '不思考', adaptive: '自适应', enabled: '思考' };
-  persistenceMessage.value = '文档初译思考方式已改为 ' + (labels[raw] || raw) + '；下一次运行生效。';
+  persistenceMessage.value = '文学初译思考方式已改为 ' + (labels[raw] || raw) + '；下一次运行生效。';
 }
 
 async function onReviewStrengthChange() {
@@ -1999,7 +1999,7 @@ async function saveDocumentPromptSettings() {
   }
   documentSystemPromptEditor.value = systemOverride || builtInDocumentSystemPrompt.value;
   documentUserPromptEditor.value = userTemplate || BUILT_IN_USER_PROMPT_TEMPLATE;
-  persistenceMessage.value = '文档翻译 Prompt 已保存；新请求和强制重译会使用新设置，已有译文不会自动改写。';
+  persistenceMessage.value = '文学翻译 Prompt 已保存；新请求和强制重译会使用新设置，已有译文不会自动改写。';
 }
 
 async function restoreBuiltInDocumentPrompts() {
@@ -2021,7 +2021,7 @@ async function restoreBuiltInDocumentPrompts() {
       { method: 'POST', body: JSON.stringify(workspacePromptInput()) },
     );
   }
-  persistenceMessage.value = '已恢复内置文档翻译 Prompt，并同步到当前本机项目。';
+  persistenceMessage.value = '已恢复内置文学翻译 Prompt，并同步到当前本机项目。';
 }
 
 async function refreshSavedSessionSummary() {
@@ -2048,7 +2048,7 @@ const LOCAL_DOCUMENT_SESSION_ID = 'active-document-session-v1';
  * 阅读会话副本的读写必须自带超时。
  *
  * 端口被代理接管或服务假活时，fetch 既不成功也不失败，Promise 会一直悬着；
- * `restoreLastSession` 在拿到结果前一直停在 parsing 状态，用户看到的就是"打开文档卡住"。
+ * `restoreLastSession` 在拿到结果前一直停在 parsing 状态，用户看到的就是"打开作品卡住"。
  * 这些请求都是尽力而为的恢复副本，超时后按失败处理即可，不该拖住阅读页。
  */
 const LOCAL_SESSION_REQUEST_TIMEOUT_MS = 8_000;
@@ -2127,7 +2127,7 @@ async function persistDocumentCheckpointToLocalService(input: {
         total: input.snapshot.total,
         done: input.snapshot.done,
         failedBatches: input.snapshot.failedBatches.slice(-100),
-        // 连接类错误不能进快照：它描述的是"此刻连不上"，一旦被持久化就会在每次打开文档时
+        // 连接类错误不能进快照：它描述的是"此刻连不上"，一旦被持久化就会在每次打开作品时
         // 被恢复成一条永远不消失的假报错。运行结果类错误（未完成/失败项）才值得保留。
         error: isServiceConnectivityMessage(input.snapshot.error) ? '' : input.snapshot.error,
       },
@@ -2246,7 +2246,7 @@ async function loadDocumentCheckpointFromLocalService(): Promise<(LoadedActiveDo
             ...(sourceFingerprint ? { sourceFingerprint } : {}),
           }
         : {}),
-      title: session?.title || document.title || '未命名文档',
+      title: session?.title || document.title || '未命名作品',
       format: session?.format || document.format || 'txt',
       segmentCount: Number.isFinite(document.meta?.segmentCount) ? document.meta.segmentCount : document.segments.length,
       charCount: Number.isFinite(document.meta?.charCount)
@@ -2435,7 +2435,7 @@ async function restoreLastSession() {
       done: saved.done,
       failedBatches: saved.failedBatches,
       // 连接类错误不恢复；Local Agent 模式的业务状态只来自服务端项目。
-      // 这类文案描述的是"当时连不上"，被恢复出来就等于每次打开文档都伪造一次当前故障。
+      // 这类文案描述的是"当时连不上"，被恢复出来就等于每次打开作品都伪造一次当前故障。
       error: isServiceConnectivityMessage(saved.error) ? '' : saved.error,
       literaryMemory: saved.literaryMemory,
       literaryStatus: withoutConnectivityWarnings(saved.literaryStatus),
@@ -2541,7 +2541,7 @@ function onDrop(event: DragEvent) {
 async function loadFile(file: File) {
   suppressWorkspacePromptSync = true;
   suppressWorkspaceAutoEnsure = true;
-  // 先落盘上一册的最新状态，再开始解析新文件；此时仍保留旧文档身份。
+  // 先落盘上一册的最新状态，再开始解析新文件；此时仍保留旧作品身份。
   await persistCurrentSession();
   await stopCurrentTranslation();
   resetWorkspaceBindingForDocument();
@@ -2592,7 +2592,7 @@ async function loadFile(file: File) {
           sourceFingerprint: imported.project.sourceFingerprint,
         };
       } else {
-        throw new Error('本机服务没有返回已解析的文档项目。');
+        throw new Error('本机服务没有返回已解析的文学项目。');
       }
       progress.value = { done: 1, total: 1 };
     } else {
@@ -2676,7 +2676,7 @@ async function loadFile(file: File) {
       activeSessionIndexedDbWritable = true;
       activeSessionReady.value = true;
       savedSessionSummary.value = await getActiveDocumentSessionSummary();
-      persistenceMessage.value = '已恢复这份文档上次的阅读位置、译文和书籍记忆。需要重新生成译文时，点击“强制重译当前页”。';
+      persistenceMessage.value = '已恢复这部作品上次的阅读位置、译文和书籍记忆。需要重新生成译文时，点击“强制重译当前页”。';
       try {
           await refreshExistingWorkspaceFromService();
         savedSessionSummary.value = await getActiveDocumentSessionSummary();
@@ -2688,19 +2688,19 @@ async function loadFile(file: File) {
     }
 
     if (config.documentUseLocalAgent) {
-      // Server-only：不创建 IndexedDB 文档、译文或文学记忆副本。
+      // Server-only：不创建 IndexedDB 作品、译文或文学记忆副本。
       activeSessionIndexedDbWritable = false;
       activeSessionReady.value = true;
       try {
         let project = await refreshExistingWorkspaceFromService();
         if (!project && !workspaceSourceChanged.value) project = await ensureDocumentWorkspace();
         if (project) {
-          // 服务端项目已经接管文档后，清除旧版本遗留的 IndexedDB 全量快照。
+          // 服务端项目已经接管作品后，清除旧版本遗留的 IndexedDB 全量快照。
           await clearActiveDocumentSession().catch(() => undefined);
           await persistCurrentSession();
-        } else persistenceMessage.value = '文档已在当前页面打开；本机项目尚未建立，没有写入扩展本地存储。';
+        } else persistenceMessage.value = '作品已在当前页面打开；本机项目尚未建立，没有写入扩展本地存储。';
       } catch (error) {
-        persistenceMessage.value = '本机服务暂不可用。文档仅保留在当前页面内存中，不会写入扩展存储；请恢复服务后重新打开。' +
+        persistenceMessage.value = '本机服务暂不可用。作品仅保留在当前页面内存中，不会写入扩展存储；请恢复服务后重新打开。' +
           (error instanceof Error ? ' ' + error.message : '');
       }
       await refreshLocalSessionSummary();
@@ -2746,7 +2746,7 @@ async function loadFile(file: File) {
  */
 /** 所有翻译入口共用同一份设置，重试时保持 provider、术语表和服务端模式不变。 */
 async function buildTranslationOptions() {
-  if (!doc.value) throw new Error('尚未打开文档');
+  if (!doc.value) throw new Error('尚未打开作品');
   const config = await getConfig();
   readerConfig.value = config;
   return {
@@ -2759,7 +2759,7 @@ async function buildTranslationOptions() {
     // This keeps local Agent and direct server/provider request formats consistent and editable.
     documentSystemPromptOverride: config.documentSystemPromptOverride?.trim() || builtInDocumentSystemPrompt.value,
     documentUserPromptTemplate: config.documentUserPromptTemplate?.trim() || BUILT_IN_USER_PROMPT_TEMPLATE,
-    // 文档本身始终先在本机解析。useServerTranslation 只决定规整后的片段在哪里翻译。
+    // 作品本身始终先在本机解析。useServerTranslation 只决定规整后的片段在哪里翻译。
     useServerTranslation: config.documentUseServerTranslation && !config.documentUseLocalAgent,
     useLocalAgent: config.documentUseLocalAgent,
     localAgentProvider: config.documentLocalAgentProvider,
@@ -2786,7 +2786,7 @@ async function buildTranslationOptions() {
 }
 
 function workspaceInput() {
-  if (!doc.value) throw new Error('尚未打开文档');
+  if (!doc.value) throw new Error('尚未打开作品');
   return {
     title: doc.value.title,
     format: doc.value.format,
@@ -2928,7 +2928,7 @@ watch([
     }
   } catch (error) {
     if (workspaceProject.value?.projectId === projectId) {
-      persistenceMessage.value = '更新文档项目 Prompt 失败：' + (error instanceof Error ? error.message : String(error));
+      persistenceMessage.value = '更新文学项目 Prompt 失败：' + (error instanceof Error ? error.message : String(error));
     }
   }
 });
@@ -2941,7 +2941,7 @@ async function handleAgentWorkspaceProjectUpdated(project: any, sourceChanged = 
   workspaceProject.value = project;
   workspaceSourceChanged.value = sourceChanged;
   if (sourceChanged) {
-    persistenceMessage.value = '本机服务中的项目原文版本与当前文档不同；旧译文不会自动应用。请明确更新来源版本或另建项目。';
+    persistenceMessage.value = '本机服务中的项目原文版本与当前作品不同；旧译文不会自动应用。请明确更新来源版本或另建项目。';
     return;
   }
 
@@ -3085,7 +3085,7 @@ async function hydrateWorkspacePrompt(
           },
         );
       } catch (error) {
-        persistenceMessage.value = '文档提示词与当前设置不一致，同步项目 Prompt 失败：' +
+        persistenceMessage.value = '文学提示词与当前设置不一致，同步项目 Prompt 失败：' +
           (error instanceof Error ? error.message : String(error));
       }
     }
@@ -3245,7 +3245,7 @@ async function ensureDocumentWorkspaceInternal(
     workspaceActiveRun.value = (projectDetails?.runs || []).find((run) =>
       ['queued', 'running', 'awaiting_acceptance', 'partial', 'paused'].includes(run.status)) || null;
     workspaceSourceChanged.value = true;
-    persistenceMessage.value = '本机服务中存在关联文档，但当前原文指纹与其保存的来源版本不同。请选择更新来源版本或另建项目；旧译文不会自动套用。';
+    persistenceMessage.value = '本机服务中存在关联作品，但当前原文指纹与其保存的来源版本不同。请选择更新来源版本或另建项目；旧译文不会自动套用。';
     if (config.documentUseLocalAgent) activeTab.value = 'agent';
     return null;
   }
@@ -3446,7 +3446,7 @@ function reportWorkspaceConnectionFailure(prefix: string, error: unknown) {
 /**
  * 书籍记忆的警告文案里会嵌原始错误（例如「全书预分析失败，将逐章补充实体记忆：无法连接本机服务…」）。
  * 这些警告随快照落盘后同样会被反复恢复，和 `state.error` 是同一个毛病：描述的是当时，
- * 却在每次打开文档时被当成现状展示。恢复时把连接类警告剔掉，其余（审校缺段等）保留。
+ * 却在每次打开作品时被当成现状展示。恢复时把连接类警告剔掉，其余（审校缺段等）保留。
  */
 function withoutConnectivityWarnings(
   status: ReturnType<typeof getSnapshot>['literaryStatus'],
@@ -3831,7 +3831,7 @@ async function startTranslate() {
       const project = await ensureDocumentWorkspace();
       if (workspaceSourceChanged.value) {
         // 这里过去是静默 return：点击只闪一下，用户完全不知道为什么没有开始翻译。
-        state.value.error = '未开始翻译：本机项目中的原文版本与当前文档不同。请在 Agent 面板确认来源版本或另建项目。';
+        state.value.error = '未开始翻译：本机项目中的原文版本与当前作品不同。请在 Agent 面板确认来源版本或另建项目。';
         return;
       }
       if (project && workspaceActiveRun.value && ['queued', 'running'].includes(workspaceActiveRun.value.status)) {
@@ -3870,7 +3870,7 @@ async function startTranslate() {
         await replaceCurrentTranslations(accepted);
       }
     } catch (error) {
-      reportWorkspaceConnectionFailure('无法准备文档 workspace：', error);
+      reportWorkspaceConnectionFailure('无法准备文学工作区：', error);
       return;
     }
   }
@@ -3879,7 +3879,7 @@ async function startTranslate() {
   // 悄悄放大成整本 700+ 段的 Run——那会让用户以为卡住，也白白消耗一次全书调用。
   // 当前页已译完时，下面的逻辑会先跳到最近一个待译页。
 
-  // 当前页已完成但文档尚未完成时，继续按钮自动跳到后面最近的待译页；走到末尾后再回绕查找。
+  // 当前页已完成但作品尚未完成时，继续按钮自动跳到后面最近的待译页；走到末尾后再回绕查找。
   if (!currentPagePending.value) {
     const pageCount = pages.value.length;
     const hasPendingPage = (index: number) =>

@@ -1,4 +1,4 @@
-/** 文档格式的展示名称（阅读页与恢复记录共用）。 */
+/** 作品格式的展示名称（阅读页与恢复记录共用）。 */
 export const FORMAT_LABEL: Record<string, string> = {
   txt: '纯文本',
   md: 'Markdown',

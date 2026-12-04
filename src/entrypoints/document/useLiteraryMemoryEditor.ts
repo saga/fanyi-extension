@@ -295,7 +295,7 @@ export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
       await deps.ensureWorkspace();
       project = workspaceProject.value;
     }
-    if (!project?.projectId) throw new Error('当前文档尚未连接到本机项目，文学记忆没有保存。');
+    if (!project?.projectId) throw new Error('当前作品尚未连接到本机项目，文学记忆没有保存。');
     const base = config.documentLocalAgentUrl || 'http://127.0.0.1:8789';
     const token = config.documentLocalAgentToken || '';
     const response = await workspaceApi<{ contextGraph?: { nodes?: Array<any>; edges?: Array<any> } }>(
@@ -354,7 +354,7 @@ export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
       await deps.ensureWorkspace();
       project = workspaceProject.value;
     }
-    if (!project?.projectId) throw new Error('当前文档尚未连接到本机项目，文学记忆没有保存。');
+    if (!project?.projectId) throw new Error('当前作品尚未连接到本机项目，文学记忆没有保存。');
     const base = config.documentLocalAgentUrl || 'http://127.0.0.1:8789';
     const token = config.documentLocalAgentToken || '';
     const response = await workspaceApi<{ contextGraph?: { nodes?: Array<any>; edges?: Array<any> } }>(
@@ -645,7 +645,7 @@ export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
         await deps.ensureWorkspace();
         project = workspaceProject.value;
       }
-      if (!project?.projectId) throw new Error('当前文档尚未连接到本机项目，文学记忆没有保存。');
+      if (!project?.projectId) throw new Error('当前作品尚未连接到本机项目，文学记忆没有保存。');
       const result = await workspaceApi<{ current?: { memory?: unknown } }>(
         config.documentLocalAgentUrl || 'http://127.0.0.1:8789',
         config.documentLocalAgentToken || '',
@@ -670,7 +670,7 @@ export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
       await deps.ensureWorkspace();
       project = workspaceProject.value;
     }
-    if (!project?.projectId) throw new Error('当前文档尚未连接到本机项目。');
+    if (!project?.projectId) throw new Error('当前作品尚未连接到本机项目。');
     const response = await workspaceApi<{ current?: { memory?: unknown } }>(
       config.documentLocalAgentUrl || 'http://127.0.0.1:8789',
       config.documentLocalAgentToken || '',

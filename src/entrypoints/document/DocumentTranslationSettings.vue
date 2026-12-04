@@ -3,7 +3,7 @@
     <div class="settings-heading">
       <div>
         <h3>翻译设置</h3>
-        <p class="muted small">这些配置只影响文档翻译，不会改变网页或选中文本的翻译 Provider。正在运行的任务沿用启动时配置；更改对下一次翻译或重试生效。</p>
+        <p class="muted small">这些配置只影响文学翻译，不会改变网页或选中文本的翻译 Provider。正在运行的任务沿用启动时配置；更改对下一次翻译或重试生效。</p>
       </div>
       <span v-if="saving" class="save-state">保存中…</span>
       <span v-else-if="saveMessage" class="save-state">{{ saveMessage }}</span>
@@ -66,7 +66,7 @@
       <input v-model="config.documentUseLocalAgent" type="checkbox" @change="onLocalAgentToggle" />
       <span>使用本机 Workbuddy / OpenCode 翻译</span>
     </label>
-    <small class="muted">文档翻译会独立检测本机服务；服务可用时默认启用。手动关闭后会记住选择，不影响网页翻译配置。</small>
+    <small class="muted">文学翻译会独立检测本机服务；服务可用时默认启用。手动关闭后会记住选择，不影响网页翻译配置。</small>
 
     <div v-if="config.documentUseLocalAgent" class="settings-subpanel">
       <label class="setting-field">
@@ -103,7 +103,7 @@
       <details class="strategy-settings task-profile-settings">
         <summary>按任务配置推理强度、缓存档位、备用模型与 Prompt</summary>
         <p class="muted small">
-          六个文档任务都可分别配置思考方式、推理强度与 Provider prompt cache 档位；初译默认启用思考、推理强度为 low，可按需改为自适应或不思考。
+          六个文学任务都可分别配置思考方式、推理强度与 Provider prompt cache 档位；初译默认启用思考、推理强度为 low，可按需改为自适应或不思考。
           缓存档位只影响 TTL，不会改变提示词或工具定义；前缀不稳定时，无论 long/short 都不会计费命中。
           这些设置直接对应 CodeBuddy SDK 的 query() 参数。
           对声明了多档 context window 的模型，额外显示本任务的上下文窗口档位；留空仍使用模型 defaultLength，不改变默认设置。
@@ -163,7 +163,7 @@
                   <option value="adaptive">自适应（由运行时决定）</option>
                   <option value="enabled">思考（更慢，更稳）</option>
                 </select>
-                <small class="muted">每个文档任务都可单独选择；推理强度在下方独立配置。</small>
+                <small class="muted">每个文学任务都可单独选择；推理强度在下方独立配置。</small>
               </label>
               <label class="setting-field">
                 <span>推理强度</span>
@@ -203,7 +203,7 @@
             <small class="muted">未填写占位符时，服务端会把完整内置任务输入追加到模板后，避免漏掉原文或 JSON 数据。</small>
           </label>
           <p v-if="task.key === 'translation'" class="muted small">
-            完整初译 System/User Prompt 仍在文档页的“文档翻译 Prompt”编辑器中；此处配置翻译专属推理选项和附加指令。
+            完整初译 System/User Prompt 仍在文学页的“文学翻译 Prompt”编辑器中；此处配置翻译专属推理选项和附加指令。
           </p>
           <details v-else class="built-in-prompt-preview">
             <summary>查看服务端实际使用的内置 System Prompt（只读）</summary>
@@ -225,7 +225,7 @@
       <details class="strategy-settings">
         <summary>高级运行策略</summary>
         <p class="muted small">
-          仅影响通过本机 Local Agent 新建的文学翻译运行。修改后保存到文档配置，并在下一次运行生效。
+          仅影响通过本机 Local Agent 新建的文学翻译运行。修改后保存到文学配置，并在下一次运行生效。
           服务端仍会校验并发预算；文学模式保留章节分批、人物记忆、证据边界和防剧透约束。
         </p>
         <label class="setting-field">
@@ -317,7 +317,7 @@
         @change="saveConfig('documentUseServerTranslation')" />
       <span>通过远程服务翻译</span>
     </label>
-    <p v-if="config.documentUseLocalAgent" class="muted small">文档翻译使用本机 Agent；网页和选中文本翻译仍使用它们自己的配置。</p>
+    <p v-if="config.documentUseLocalAgent" class="muted small">文学翻译使用本机 Agent；网页和选中文本翻译仍使用它们自己的配置。</p>
 
     <details v-if="config.documentUseServerTranslation" class="settings-subpanel server-settings" open>
       <summary>服务端翻译设置</summary>
@@ -445,7 +445,7 @@ const config = ref<Config>({
   documentUserPromptTemplate: '',
 });
 const codeBuddyTaskOptions: Array<{ key: DocumentCodeBuddyTaskKey; label: string; description: string }> = [
-  { key: 'translation', label: '文档初译', description: '默认启用低强度思考，可按需改为自适应或不思考；重点处理语义歧义、人物语气和文学表达。' },
+  { key: 'translation', label: '文学初译', description: '默认启用低强度思考，可按需改为自适应或不思考；重点处理语义歧义、人物语气和文学表达。' },
   { key: 'accuracyReview', label: '准确性 / 术语审校', description: '核对意义、事实、漏译、增译、否定、指代和专名一致性。' },
   { key: 'styleReview', label: '人物声音 / 文风审校', description: '检查人物语言差异、说话人归属、叙述声音、语域与文学节奏。' },
   { key: 'chineseEditorial', label: '中文文学编辑', description: '只看中文译稿，处理语序、搭配、虚词、翻译腔和句子节奏；不判断原文准确性。' },
@@ -502,11 +502,11 @@ watch(
 );
 
 function applyActiveDocumentLanguages() {
-  // 文档会话可以单独保存语言选择；打开第二个 Tab 时应显示当前文档实际使用的语言，
-  // 而不是用网页翻译的全局设置覆盖当前文档会话。手动修改后会保存到文档专用配置。
+  // 文学会话可以单独保存语言选择；打开第二个 Tab 时应显示当前作品实际使用的语言，
+  // 而不是用网页翻译的全局设置覆盖当前文学会话。手动修改后会保存到文学专用配置。
   if (props.activeSourceLang) config.value.documentSourceLang = props.activeSourceLang;
   if (props.activeTargetLang) config.value.documentTargetLang = props.activeTargetLang;
-  // 文风同样跟着文档项目走：打开某本书时要显示它自己的文风，而不是别的书最后选的那个。
+  // 文风同样跟着文学项目走：打开某本书时要显示它自己的文风，而不是别的书最后选的那个。
   if (props.activePromptStyle) {
     config.value.documentPromptStyle = props.activePromptStyle as Config['documentPromptStyle'];
   }
@@ -536,7 +536,7 @@ async function saveConfig(...fields: (keyof Config)[]) {
   try {
     await setConfig(patch);
     emit('updated', JSON.parse(JSON.stringify(config.value)) as Config, fields);
-    saveMessage.value = '文档配置已保存';
+    saveMessage.value = '文学配置已保存';
   } finally {
     saving.value = false;
   }
@@ -775,22 +775,22 @@ async function checkConfiguration() {
     if (config.value.documentUseLocalAgent) {
       const available = await isLocalAgentServiceAvailable(config.value.documentLocalAgentUrl || 'http://127.0.0.1:8789');
       configStatus.value = available ? 'ok' : 'fail';
-      configStatusDetail.value = available ? '' : '本机文档 Agent 服务不可连接';
+      configStatusDetail.value = available ? '' : '本机文学 Agent 服务不可连接';
       return;
     }
     if (config.value.documentUseServerTranslation) {
       const validUrl = /^https?:\/\//i.test(config.value.documentServerUrl || '');
       configStatus.value = validUrl ? 'ok' : 'fail';
-      configStatusDetail.value = validUrl ? '远程文档翻译地址格式正常；Provider 密钥由服务端管理' : '请填写有效的文档翻译服务 URL';
+      configStatusDetail.value = validUrl ? '远程文学翻译地址格式正常；Provider 密钥由服务端管理' : '请填写有效的文学翻译服务 URL';
       return;
     }
     if (config.value.documentProvider === 'deepseek' && !config.value.documentDeepseekApiKey) {
       configStatus.value = 'fail';
-      configStatusDetail.value = '文档翻译尚未配置 DeepSeek API Key';
+      configStatusDetail.value = '文学翻译尚未配置 DeepSeek API Key';
       return;
     }
     configStatus.value = 'ok';
-    configStatusDetail.value = '文档 Provider 配置已保存';
+    configStatusDetail.value = '文学 Provider 配置已保存';
   } catch (error) {
     configStatus.value = 'fail';
     configStatusDetail.value = error instanceof Error ? error.message : String(error);

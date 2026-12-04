@@ -173,7 +173,7 @@ export function parseTextDocument(
 
   return {
     format,
-    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
+    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
     segments,
     meta: {
       charCount: segments.reduce((n, s) => n + s.text.length, 0),

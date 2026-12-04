@@ -76,7 +76,7 @@ describe('literary memory deletion persistence', () => {
     const { editor, persistSession, workspaceProject } = setupEditor({ nodes: [], edges: [] });
     workspaceProject.value = null;
     // ensureWorkspace also returns null, so the operation must fail instead of saving locally.
-    await expect(editor.persistLiteraryMemoryToWorkspace()).rejects.toThrow('当前文档尚未连接到本机项目');
+    await expect(editor.persistLiteraryMemoryToWorkspace()).rejects.toThrow('当前作品尚未连接到本机项目');
     expect(persistSession).not.toHaveBeenCalled();
   });
 

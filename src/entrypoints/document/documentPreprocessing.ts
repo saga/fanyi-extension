@@ -112,13 +112,13 @@ export function assessContextGraphReadiness(input: PreprocessingReadinessInput):
   if (!input.expectedProjectId || !input.expectedSourceRevisionId || !snapshot) {
     return {
       required: true, ready: false, reason: 'checking',
-      message: '正在确认当前文档的全书预处理状态。状态未确认前不会创建文学翻译任务。',
+      message: '正在确认当前作品的全书预处理状态。状态未确认前不会创建文学翻译任务。',
     };
   }
   if (snapshot.projectId !== input.expectedProjectId) {
     return {
       required: true, ready: false, reason: 'project',
-      message: '正在同步当前文档的本机项目状态。项目和原文版本匹配后才能判断预处理是否就绪。',
+      message: '正在同步当前作品的本机项目状态。项目和原文版本匹配后才能判断预处理是否就绪。',
     };
   }
   if (!snapshot.sourceRevisionId) {
@@ -239,9 +239,9 @@ export function preprocessingGateTitle(reason: PreprocessingBlockReason | string
     case 'incomplete':
       return '全书预处理未通过完整性检查';
     case 'source-revision':
-      return '正在同步当前文档的原文版本';
+      return '正在同步当前作品的原文版本';
     case 'project':
-      return '正在同步当前文档的本机项目状态';
+      return '正在同步当前作品的本机项目状态';
     default:
       return '正在确认全书预处理状态';
   }

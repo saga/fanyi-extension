@@ -80,7 +80,7 @@ export function useContextGraph(deps: ContextGraphDeps) {
   const contextGraphBusy = computed(() =>
     isContextGraphBusy(contextGraphState.value.status, contextGraphAnalyzing.value));
   let contextGraphPollTimer: number | null = null;
-  // 作废切换文档前尚未完成的状态读取，避免旧项目响应覆盖新项目的 UI 快照。
+  // 作废切换作品前尚未完成的状态读取，避免旧项目响应覆盖新项目的 UI 快照。
   let contextGraphRequestGeneration = 0;
   function isCurrentContextGraphRequest(generation: number, projectId: string): boolean {
     return generation === contextGraphRequestGeneration &&
@@ -192,7 +192,7 @@ export function useContextGraph(deps: ContextGraphDeps) {
     const base = config.documentLocalAgentUrl || 'http://127.0.0.1:8789';
     const token = config.documentLocalAgentToken || '';
     const projectId = String(project?.projectId || '');
-    if (!projectId) throw new Error('无法查询预处理状态：缺少文档 projectId。');
+    if (!projectId) throw new Error('无法查询预处理状态：缺少作品 projectId。');
     const result = await workspaceApi<{ contextGraph: any }>(
       base, token, '/api/documents/projects/' + encodeURIComponent(projectId) + '/context-graph/status',
     );
@@ -342,7 +342,7 @@ export function useContextGraph(deps: ContextGraphDeps) {
         error: message,
       };
     } finally {
-      // 文档切换会让 generation 失效，但 analyzing 是组件级标志：不在这里无条件清掉，
+      // 作品切换会让 generation 失效，但 analyzing 是组件级标志：不在这里无条件清掉，
       // 之后每次翻译就绪判断都会被它钉在 checking。
       contextGraphAnalyzing.value = false;
     }
@@ -428,7 +428,7 @@ export function useContextGraph(deps: ContextGraphDeps) {
     return readiness;
   }
 
-    /** 切换文档时清空预处理状态与轮询；服务端项目不会被删除。 */
+    /** 切换作品时清空预处理状态与轮询；服务端项目不会被删除。 */
     function resetContextGraph(): void {
       contextGraphRequestGeneration++;
       contextGraphReconnectAttempts = 0;

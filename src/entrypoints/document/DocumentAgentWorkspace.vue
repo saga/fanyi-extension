@@ -54,13 +54,13 @@
     <section v-if="restoringProject && !project" class="agent-notice">
       <span class="agent-spinner" aria-hidden="true"></span>
       <div>
-        <strong>正在恢复文档进度</strong>
-        <p>正在连接这份文档已有的本机项目，不需要重新创建。</p>
+        <strong>正在恢复文学翻译进度</strong>
+        <p>正在连接这部作品已有的本机项目，不需要重新创建。</p>
       </div>
     </section>
 
     <section v-if="restorationError && !project" class="agent-notice agent-notice-error">
-      <strong>暂时无法恢复文档进度</strong>
+      <strong>暂时无法恢复文学翻译进度</strong>
       <p>{{ restorationError }}</p>
       <div class="agent-inline-actions">
         <button class="agent-button agent-button-secondary" :disabled="restoringProject || busy" @click="loadExistingProject">重试</button>
@@ -87,7 +87,7 @@
 
     <template v-if="project">
       <section v-if="sourceChanged" class="agent-notice agent-notice-warning">
-        <strong>这份文档的原文已经变化</strong>
+        <strong>这部作品的原文已经变化</strong>
         <p>为了避免把旧译文错配到新原文，需要先登记新来源版本。旧版本和历史记录会保留。</p>
         <div class="agent-inline-actions">
           <button class="agent-button agent-button-primary" :disabled="busy || isRunning || !segments.length" @click="updateSourceRevision">更新来源并保留历史</button>
@@ -829,7 +829,7 @@ async function createProject(forceNew = false, explicitRebuild = false) {
     emit('projectUpdated', project.value, false);
     await emitWorkspaceSnapshot();
     if (!isCurrent()) return;
-    message.value = '文档 workspace 已创建；原始文件、SQLite、译文版本、Prompt 和运行记录共用同一份项目状态。';
+    message.value = '文学工作区已创建；原始文件、SQLite、译文版本、Prompt 和运行记录共用同一份项目状态。';
   } catch (e) {
     if (isCurrent()) error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -971,10 +971,10 @@ async function loadExistingProject() {
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
     if (project.value) {
-      error.value = '文档项目已找到，但读取部分服务端状态失败：' + detail + '。项目关联已保留，可点击“刷新状态”或重试。';
+      error.value = '文学项目已找到，但读取部分服务端状态失败：' + detail + '。项目关联已保留，可点击“刷新状态”或重试。';
     } else {
       // Network/authentication errors are not equivalent to "not found"; never auto-create on them.
-      restorationError.value = '读取本机文档项目失败：' + detail + '。系统不会自动新建重复项目，请检查本机 Agent 服务后重试。';
+      restorationError.value = '读取本机文学项目失败：' + detail + '。系统不会自动新建重复项目，请检查本机 Agent 服务后重试。';
     }
   } finally {
     if (isCurrent()) restoringProject.value = false;
@@ -1300,7 +1300,7 @@ async function startRun(scope: 'stale' | 'all' | 'failed' | 'visible') {
     if (props.preprocessingState.required && !props.preprocessingState.ready) {
       emit('preprocessingStatusRefreshRequested', project.value);
       message.value = initializingProject
-        ? '文档项目已初始化，正在准备全书上下文。全部预处理阶段完成并通过检查后，才可以开始翻译。'
+        ? '文学项目已初始化，正在准备全书上下文。全部预处理阶段完成并通过检查后，才可以开始翻译。'
         : '全书预处理尚未完成或未通过检查。请先完成或重新分析全书，再开始翻译。';
       return;
     }

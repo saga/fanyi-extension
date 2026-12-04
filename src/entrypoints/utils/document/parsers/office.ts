@@ -111,7 +111,7 @@ export async function parseDocxDocument(
 
   return {
     format: 'docx',
-    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
+    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
     segments,
     meta: {
       charCount: segments.reduce((n, s) => n + s.text.length, 0),
@@ -128,7 +128,7 @@ function emptyResult(
 ): ParsedDocument {
   return {
     format,
-    title: (fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
+    title: (fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
     segments: [],
     meta: { charCount: 0, segmentCount: 0, warnings },
   };
@@ -261,7 +261,7 @@ export async function parseEpubDocument(
 
   return {
     format: 'epub',
-    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
+    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
     segments,
     meta: {
       charCount: segments.reduce((n, s) => n + s.text.length, 0),

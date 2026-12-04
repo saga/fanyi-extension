@@ -47,7 +47,7 @@ export function useAgentTrajectory(deps: AgentTrajectoryDeps) {
     agentTrajectoryRequestGeneration++;
   }
 
-  /** 切换文档时清除所有项目级轨迹与失败详情缓存。 */
+  /** 切换作品时清除所有项目级轨迹与失败详情缓存。 */
   function resetAgentTrajectory() {
     stopAgentTrajectoryPolling();
     agentTrajectoryEvents.value = [];
@@ -72,7 +72,7 @@ export function useAgentTrajectory(deps: AgentTrajectoryDeps) {
     let project = deps.workspaceProject.value;
     if (!project?.projectId) project = await deps.ensureWorkspace();
     if (!project?.projectId) {
-      agentTrajectoryError.value = '尚未建立当前文档的本机项目，暂时无法读取事件。';
+      agentTrajectoryError.value = '尚未建立当前作品的本机项目，暂时无法读取事件。';
       return;
     }
     const generation = agentTrajectoryRequestGeneration;

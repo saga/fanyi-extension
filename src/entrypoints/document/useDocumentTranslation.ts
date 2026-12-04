@@ -25,14 +25,14 @@ import {
 import type { DocumentTranslationSnapshot } from '../utils/document/sessionStore';
 
 /**
- * 文档翻译执行器。
+ * 文学翻译执行器。
  *
- * 三个关键设计（对应长文档翻译最容易翻车的地方）：
+ * 三个关键设计（对应长篇文学翻译最容易翻车的地方）：
  *   1. **逐批提交**：每批成功就把译文写进 map，UI 立刻可见；
  *      不"全部成功后再一次性渲染"，否则中途失败等于白等。
  *   2. **失败隔离 + 重试**：单批失败只重试该批，成功后继续；
  *      最终失败的批单独列出，可一键重跑，不影响已完成部分。
- *   3. **可中断**：stop() 后已在途的请求不再回写，用户不必等长文档跑完才能退出。
+ *   3. **可中断**：stop() 后已在途的请求不再回写，用户不必等长篇作品跑完才能退出。
  */
 
 export interface TranslateOptions {
@@ -42,16 +42,16 @@ export interface TranslateOptions {
   budget?: Partial<BatchBudget>;
   /** 单批失败重试次数，默认 1。 */
   retries?: number;
-  /** 用户术语表（与网页翻译行为一致，避免文档里同名专有名词被翻错）。 */
+  /** 用户术语表（与网页翻译行为一致，避免作品里同名专有名词被翻错）。 */
   glossary?: Glossary;
   /**
    * 已解析的文风。调用方通常不传 —— 由 `run`/`retryFailed` 基于全部 segment
-   * 做一次文档级语言检测后填入（见 resolveDocumentStyle）。
+   * 做一次作品级语言检测后填入（见 resolveDocumentStyle）。
    */
   promptStyle?: PromptStyle;
   /** 全局翻译目标；书籍文学工作流可将当前请求提升为 literary。 */
   translationMode?: TranslationMode;
-  /** 跟随扩展全局设置：将已重建的文档片段交给 vocal-saga 服务端翻译。 */
+  /** 跟随扩展全局设置：将已重建的作品片段交给 vocal-saga 服务端翻译。 */
   useServerTranslation?: boolean;
   /** 本机 Workbuddy/OpenCode Provider；启用时不调用远程 document endpoint。 */
   useLocalAgent?: boolean;
@@ -81,7 +81,7 @@ export interface TranslateOptions {
   prioritySegmentIds?: string[];
   /** 仅 EPUB/PDF 可开启：逐章实体分析、书籍记忆、文学译稿审校。 */
   literaryMode?: boolean;
-  /** 文学模式下跳过每批的独立审校调用，减少模型请求；译文质量回到初译水平，实际耗时取决于模型与文档。 */
+  /** 文学模式下跳过每批的独立审校调用，减少模型请求；译文质量回到初译水平，实际耗时取决于模型与作品。 */
   skipReview?: boolean;
   /** 每批结束、书籍记忆更新或审校结果返回时调用，供阅读器做增量持久化。 */
   onCheckpoint?: () => Promise<void> | void;
@@ -115,12 +115,12 @@ interface ServerDocumentTranslationResponse {
 }
 
 /**
- * 将各部署模式的现有 serverUrl 规范化为结构化文档端点。
- * 默认设置是 /fanyi/page；文档接口与之同域，但路径独立，服务端不会接收 PDF 二进制。
+ * 将各部署模式的现有 serverUrl 规范化为结构化文学端点。
+ * 默认设置是 /fanyi/page；文学接口与之同域，但路径独立，服务端不会接收 PDF 二进制。
  */
 /**
  * 本机 Provider 是强制路由。即使调用方误把两个开关都设为 true，
- * 也必须优先使用扩展的本机 provider，绝不触发远程文档翻译 API。
+ * 也必须优先使用扩展的本机 provider，绝不触发远程文学翻译 API。
  */
 export function shouldUseRemoteDocumentTranslation(
   options: Pick<TranslateOptions, 'useLocalAgent' | 'useServerTranslation'>,
@@ -187,7 +187,7 @@ async function translateSegmentsViaServer(
   isCurrentRun: (runId: number) => boolean,
 ): Promise<ServerDocumentTranslationResponse | null> {
   if (options.useLocalAgent) {
-    throw new Error('本机 Provider 已启用，拒绝调用远程文档翻译端点');
+    throw new Error('本机 Provider 已启用，拒绝调用远程文学翻译端点');
   }
   if (!segments.length) return { translations: {}, failedBatches: [], errors: [], complete: true };
 
@@ -230,16 +230,16 @@ async function translateSegmentsViaServer(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
-  }, '服务端文档翻译');
+  }, '服务端文学翻译');
   let data: ServerDocumentTranslationResponse & { error?: string };
   try {
     data = await response.json() as ServerDocumentTranslationResponse & { error?: string };
   } catch {
-    throw new Error('服务端文档翻译返回了无法解析的响应');
+    throw new Error('服务端文学翻译返回了无法解析的响应');
   }
   if (!isCurrentRun(runId)) return null;
   if (!response.ok) {
-    throw new Error(data.error || ('服务端文档翻译失败：HTTP ' + response.status));
+    throw new Error(data.error || ('服务端文学翻译失败：HTTP ' + response.status));
   }
 
   const expectedIds = new Set(segments.map((segment) => segment.id));
@@ -308,7 +308,7 @@ async function reviewLiteraryBatchViaLocalAgent(
   });
   if (!candidates.length) return { translations: new Map(), findings: [] };
   if (!options.useLocalAgent) {
-    throw new Error('文学书籍模式必须启用本机 Local Agent Workspace；非本机文档翻译不支持项目级文学工作流。');
+    throw new Error('文学书籍模式必须启用本机 Local Agent Workspace；非本机文学翻译不支持项目级文学工作流。');
   }
   const endpoint = resolveLocalAgentEndpoint(options.localAgentUrl, '/api/translate/document/literary/review');
   const provider = options.localAgentProvider || 'workbuddy';
@@ -474,7 +474,7 @@ export function useDocumentTranslation() {
     activeSegmentIds: new Set(),
   });
 
-  // 兼容模式下的 LiteraryMemory 继续/重试保留；切换文档时重置。
+  // 兼容模式下的 LiteraryMemory 继续/重试保留；切换作品时重置。
   const literaryMemory = ref<LiteraryBookMemory>(createEmptyLiteraryMemory());
   const literaryStatus = ref<LiteraryStatus>({
     enabled: false, bookProfileReady: false, chapterTitle: '', analyzedChapters: 0, reviewedSegments: 0,
@@ -540,7 +540,7 @@ export function useDocumentTranslation() {
     };
   }
 
-  /** 刷新后恢复文档状态。running 一律恢复为 false，避免 UI 显示一个实际不存在的请求。 */
+  /** 刷新后恢复作品状态。running 一律恢复为 false，避免 UI 显示一个实际不存在的请求。 */
   function restoreSnapshot(snapshot: Partial<DocumentTranslationSnapshot>): void {
     generation++;
     lastRunSegmentIds = Array.isArray(snapshot.lastRunSegmentIds)
@@ -719,7 +719,7 @@ export function useDocumentTranslation() {
           responseFormat: responseFormat?.type || 'json_object',
         });
       }
-      // contextPath 只表示源文档结构；角色声音由独立的只读 voiceContext 传递。
+      // contextPath 只表示源作品结构；角色声音由独立的只读 voiceContext 传递。
       const jsonContent = JSON.stringify(
         segments.map((segment) => ({
           id: segment.id,
@@ -1037,7 +1037,7 @@ export function useDocumentTranslation() {
       state.value.running = false;
       state.value.workStage = '';
       state.value.activeSegmentIds = new Set();
-      state.value.error = '文学书籍模式必须启用本机 Local Agent Workspace；非本机文档翻译不支持项目级文学工作流。';
+      state.value.error = '文学书籍模式必须启用本机 Local Agent Workspace；非本机文学翻译不支持项目级文学工作流。';
       return state.value;
     }
     // This legacy composable remains as an adapter; active Local Agent reader actions use Project Workspace/Run.
@@ -1080,7 +1080,7 @@ export function useDocumentTranslation() {
       : orderedSegments;
     lastRunSegmentIds = workInputSegments.map((segment) => segment.id);
 
-    // 文学模式强制在章节/PDF 页边界拆批；普通文档继续使用原分批行为。
+    // 文学模式强制在章节/PDF 页边界拆批；普通长文继续使用原分批行为。
     const budget: Partial<BatchBudget> = {
       // Local Agent calls have a higher fixed cost; use fewer, moderately larger batches by default.
       // Caller-supplied budget values remain authoritative.
@@ -1353,7 +1353,7 @@ export function useDocumentTranslation() {
     state.value.activeSegmentIds = new Set();
 
     // 与 run 同一份解析结果：重试批次必须沿用同一文风，否则缓存 key 不同、
-    // 且同一文档会出现文风割裂。
+    // 且同一作品会出现文风割裂。
     const effectiveOptions: TranslateOptions = {
       ...options,
     };

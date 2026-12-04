@@ -10,7 +10,7 @@ const base = { isRunning: false, acceptedSegments: 0, totalSegments: 7366, pendi
 
 describe('agent progress copy', () => {
   it('treats an untouched document as not started, never as "continue"', () => {
-    // 回归点：accepted===0 曾被写成「等待继续 / 继续完成这份文档」，
+    // 回归点：accepted===0 曾被写成「等待继续 / 继续完成这部作品」，
     // 用户第一次打开面板就被告知在续做一件没做过的事。
     const copy = agentProgressCopy(base);
     expect(copy.phase).toBe('idle');

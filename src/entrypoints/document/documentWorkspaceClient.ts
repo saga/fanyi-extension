@@ -1,7 +1,7 @@
 /**
- * 文档 workspace 的唯一客户端契约。
+ * 文学工作区的唯一客户端契约。
  *
- * 阅读页与“翻译 Agent”都使用这里的文档指纹、项目映射和 API 调用，避免两个 Tab
+ * 阅读页与“翻译 Agent”都使用这里的作品指纹、项目映射和 API 调用，避免两个 Tab
  * 因为各自生成 session ID 或 Prompt 快照而创建两份数据库、产生两套译文版本。
  */
 import { storage } from '@wxt-dev/storage';
@@ -280,7 +280,7 @@ export function isServiceUnreachableError(error: unknown): boolean {
  *
  * 新代码用 status=0 判断，不需要匹配文案；这个函数只用于清理历史快照：
  * 阅读会话快照曾经把 `state.error` 一起存进 SQLite/IndexedDB，于是服务恢复、甚至换了
- * 一台机器之后，用户每次打开文档都会被恢复一条「无法连接本机服务…」——它看起来像是
+ * 一台机器之后，用户每次打开作品都会被恢复一条「无法连接本机服务…」——它看起来像是
  * 刚刚发生，实际是几小时前某次服务重启的残留，而且永远不会自己消失。
  */
 const SERVICE_CONNECTIVITY_MESSAGE =
@@ -391,7 +391,7 @@ export async function loadWorkspaceAcceptedTranslations(
 }
 
 /**
- * 将所选文档原件存入 workspace。二进制传输不经过 JSON 编码；文件名只作为元数据。
+ * 将所选作品原件存入 workspace。二进制传输不经过 JSON 编码；文件名只作为元数据。
  */
 export async function backupWorkspaceSourceFile(
   baseUrl: string,

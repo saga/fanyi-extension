@@ -35,7 +35,7 @@ function count(value: number): string {
  * 决定主卡片的文案。
  *
  * 关键约束：`acceptedSegments === 0` 是「从未开始」，不是「等待继续」。
- * 之前把两者合并成「继续完成这份文档」，用户打开页面就被告知在续做一件没做过的事。
+ * 之前把两者合并成「继续完成这部作品」，用户打开页面就被告知在续做一件没做过的事。
  */
 export function agentProgressCopy(input: AgentProgressInput): AgentProgressCopy {
   const total = Math.max(0, Number(input.totalSegments) || 0);

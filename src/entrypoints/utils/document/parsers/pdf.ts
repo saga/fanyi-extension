@@ -319,7 +319,7 @@ export async function parsePdfDocument(
     const total = Math.min(doc.numPages, maxPages);
     if (doc.numPages > maxPages) warnings.push('文档共 ' + doc.numPages + ' 页，本次只解析前 ' + maxPages + ' 页');
 
-    let title = (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档';
+    let title = (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品';
     const blankPages: number[] = [];
     const parsedPages: ParsedPage[] = [];
 

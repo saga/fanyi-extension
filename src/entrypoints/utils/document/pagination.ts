@@ -7,7 +7,7 @@ export interface DocumentPageOptions {
 }
 
 export interface DocumentReaderPage {
-  /** 当前解析结果中的页面 key；不是持久化的文档 ID。 */
+  /** 当前解析结果中的页面 key；不是持久化的作品 ID。 */
   id: string;
   /** 阅读导航显示的页标题，章节过长时附带子页序号。 */
   title: string;
@@ -90,7 +90,7 @@ export function nextUntranslatedPageWindow(
 }
 
 /**
- * 生成阅读器的虚拟分页，不修改文档原始 segment 顺序或稳定 ID。
+ * 生成阅读器的虚拟分页，不修改作品原始 segment 顺序或稳定 ID。
  * EPUB 先按 spine path 分章再按字符数切长章；PDF 尽量按原始页码；其余格式按阅读预算切页。
  */
 export function buildDocumentPages(
@@ -138,7 +138,7 @@ export function buildDocumentPages(
     return pages;
   }
 
-  const chunks = splitGroup(segments, '文档', 'document', budget);
+  const chunks = splitGroup(segments, '作品', 'document', budget);
   return chunks.map((page, index) => {
     const heading = headingTitle(page.segments);
     return {

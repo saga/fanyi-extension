@@ -121,7 +121,7 @@
               </dl>
               <p v-if="localAgentDiagnostics" class="hint-text">
                 正文存储：{{ localAgentDiagnostics.storage.storeContent ? '已启用（请求历史策略）' : '请求历史正文存储已关闭' }}。
-                项目原件是否保存请以各文档项目的原件状态为准；只有分段文本的项目不代表原始文件已归档。
+                项目原件是否保存请以各文学项目的原件状态为准；只有分段文本的项目不代表原始文件已归档。
               </p>
             </div>
           </div>
@@ -147,7 +147,7 @@
             />
             <span>增强质量（增加少量网页上下文，不做额外审校）</span>
           </label>
-          <span v-if="config.useLocalAgent" class="hint-text">本机 Provider 已启用，用于网页与选中文本翻译；EPUB/PDF 文档翻译在文档页单独配置。</span>
+          <span v-if="config.useLocalAgent" class="hint-text">本机 Provider 已启用，用于网页与选中文本翻译；EPUB/PDF 文学小说翻译在文学页单独配置。</span>
 
           <div v-if="config.useServerTranslation" class="server-group">
             <div class="input-item">
@@ -182,7 +182,7 @@
         <button @click="openChat">对话</button>
       </div>
       <div class="actions-minor">
-        <button @click="openDocument" title="翻译本地文档（txt/md/html/srt/vtt/json/pdf/docx/epub）">文档</button>
+        <button @click="openDocument" title="翻译文学小说或长文（txt/md/html/srt/vtt/json/pdf/docx/epub）">文学</button>
         <button @click="restoreOriginal" title="恢复原网页">恢复</button>
         <button @click="saveOriginal" title="保存原始 HTML 到服务端（不翻译）">保存原文</button>
         <button @click="clearCache" title="清空所有翻译缓存">清除缓存</button>
@@ -236,7 +236,7 @@ const localAgentDiagnosticsError = ref('');
 const localAgentPathItems = computed(() => localAgentDiagnostics.value ? [
   { key: 'dataDirectory', label: '数据目录', value: localAgentDiagnostics.value.paths.dataDirectory },
   { key: 'database', label: '主数据库', value: localAgentDiagnostics.value.paths.database },
-  { key: 'documentProjects', label: '文档项目 / 原文', value: localAgentDiagnostics.value.paths.documentProjects },
+  { key: 'documentProjects', label: '文学项目 / 原文', value: localAgentDiagnostics.value.paths.documentProjects },
   { key: 'workspace', label: '工作目录', value: localAgentDiagnostics.value.paths.workspace },
   { key: 'envFile', label: '环境配置文件', value: localAgentDiagnostics.value.paths.envFile },
 ] : []);
@@ -422,8 +422,8 @@ async function openChat() {
 }
 
 /**
- * 打开文档翻译页。
- * 独立标签页而不是侧栏：文档是长内容沉浸式阅读，侧栏 400px 太窄；
+ * 打开文学翻译页。
+ * 独立标签页而不是侧栏：作品是长内容沉浸式阅读，侧栏 400px 太窄；
  * 而且 Firefox Android 根本没有侧栏 API，标签页在两端行为一致。
  */
 async function openDocument() {
@@ -675,7 +675,7 @@ h2 {
   color: #f56c6c;
 }
 
-/* 次要操作：文档 / 恢复 / 清除缓存 — 矮小、低视觉权重，排在主操作下方 */
+/* 次要操作：文学 / 恢复 / 清除缓存 — 矮小、低视觉权重，排在主操作下方 */
 .actions-minor {
   display: flex;
   gap: 4px;

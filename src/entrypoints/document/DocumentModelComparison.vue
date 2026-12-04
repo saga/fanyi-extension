@@ -8,7 +8,7 @@
       <button class="btn" type="button" :disabled="loading" @click="loadHistory">刷新记录</button>
     </header>
 
-    <div v-if="!projectId" class="comparison-empty">文档项目尚未初始化，请先返回阅读页完成本机服务初始化。</div>
+    <div v-if="!projectId" class="comparison-empty">文学项目尚未初始化，请先返回阅读页完成本机服务初始化。</div>
     <template v-else>
       <div class="comparison-models">
         <div class="comparison-model">
