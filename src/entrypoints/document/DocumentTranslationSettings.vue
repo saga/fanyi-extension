@@ -3,23 +3,17 @@
     <div class="settings-heading">
       <div>
         <h3>翻译设置</h3>
-        <p class="muted small">这些配置只影响文学翻译，不会改变网页或选中文本的翻译 Provider。正在运行的任务沿用启动时配置；更改对下一次翻译或重试生效。</p>
+        <p class="muted small">仅影响文学翻译，不改变网页翻译。</p>
       </div>
       <span v-if="saving" class="save-state">保存中…</span>
       <span v-else-if="saveMessage" class="save-state">{{ saveMessage }}</span>
-    </div>
-
-    <div v-if="!config.documentUseLocalAgent" class="setting-field">
-      <label for="document-deepseek-key">DeepSeek API Key</label>
-      <input id="document-deepseek-key" v-model="config.documentDeepseekApiKey" type="password"
-        autocomplete="off" placeholder="输入 DeepSeek API Key" @change="saveConfig('documentDeepseekApiKey')" />
     </div>
 
     <div class="settings-grid">
       <label class="setting-field">
         <span>源语言</span>
         <select v-model="config.documentSourceLang" @change="saveConfig('documentSourceLang')">
-          <option value="auto">自动检测（默认，由模型判断）</option>
+          <option value="auto">自动检测</option>
           <option value="en">英语</option>
           <option value="zh">中文</option>
           <option value="ja">日语</option>
@@ -42,17 +36,6 @@
     </div>
 
     <label class="setting-field">
-      <span>翻译类型</span>
-      <select v-model="config.documentTranslationMode" @change="saveConfig('documentTranslationMode')">
-        <option value="technical">科技/信息翻译</option>
-        <option value="literary">文学翻译</option>
-      </select>
-      <small class="muted">
-        科技模式重准确、清晰和术语控制；文学模式重叙述声音、人物口吻、节奏与自然表达，不使用通用术语表。
-      </small>
-    </label>
-
-    <label class="setting-field">
       <span>翻译文风</span>
       <select v-model="config.documentPromptStyle" @change="saveConfig('documentPromptStyle')">
         <option value="default">通用自然翻译</option>
@@ -64,11 +47,10 @@
 
     <label class="switch-line">
       <input v-model="config.documentUseLocalAgent" type="checkbox" @change="onLocalAgentToggle" />
-      <span>使用本机 Workbuddy / OpenCode 翻译</span>
+      <span>使用本机 Agent 翻译</span>
     </label>
-    <small class="muted">文学翻译会独立检测本机服务；服务可用时默认启用。手动关闭后会记住选择，不影响网页翻译配置。</small>
 
-    <div v-if="config.documentUseLocalAgent" class="settings-subpanel">
+    <div v-if="config.documentUseLocalAgent" class="settings-subpanel agent-summary">
       <label class="setting-field">
         <span>本机 Agent</span>
         <select v-model="config.documentLocalAgentProvider" @change="saveConfig('documentLocalAgentProvider')">
@@ -81,267 +63,254 @@
         <input v-model="config.documentLocalAgentUrl" type="url" placeholder="http://127.0.0.1:8789"
           @change="saveLocalAgentUrl" />
       </label>
-      <label class="setting-field">
-        <span>模型覆盖（可选）</span>
-        <input v-model="config.documentLocalAgentModel" placeholder="auto；或 provider/model"
-          @change="onDocumentLocalAgentModelChange" />
-        <small class="muted">auto 优先使用本机服务环境变量；OpenCode 示例：openai/gpt-5.4。</small>
-      </label>
-      <label class="setting-field">
-        <span>本机服务 Token（可选）</span>
-        <input v-model="config.documentLocalAgentToken" type="password" autocomplete="off"
-          placeholder="服务端未配置 Token 时留空" @change="saveConfig('documentLocalAgentToken')" />
-      </label>
       <div class="connection-row">
         <button type="button" class="btn" :disabled="checking" @click="checkLocalService">
-          {{ checking ? '正在检查…' : '测试本机服务连接' }}
+          {{ checking ? '检查中…' : '测试连接' }}
         </button>
-        <span v-if="localStatus === 'ok'" class="connection-ok">本机服务可连接</span>
-        <span v-else-if="localStatus === 'fail'" class="connection-fail">本机服务不可用，请检查地址和服务进程</span>
+        <span v-if="localStatus === 'ok'" class="connection-ok">可连接</span>
+        <span v-else-if="localStatus === 'fail'" class="connection-fail">无法连接，请检查地址和服务进程</span>
       </div>
-
-      <details class="strategy-settings task-profile-settings">
-        <summary>按任务配置推理强度、缓存档位、备用模型与 Prompt</summary>
-        <p class="muted small">
-          六个文学任务都可分别配置思考方式、推理强度与 Provider prompt cache 档位；初译默认启用思考、推理强度为 low，可按需改为自适应或不思考。
-          缓存档位只影响 TTL，不会改变提示词或工具定义；前缀不稳定时，无论 long/short 都不会计费命中。
-          这些设置直接对应 CodeBuddy SDK 的 query() 参数。
-          对声明了多档 context window 的模型，额外显示本任务的上下文窗口档位；留空仍使用模型 defaultLength，不改变默认设置。
-          为确保参数生效，这些任务使用单次 query，而非复用 V2 Session；批量任务会有额外 CLI 启动开销，推理强度越高也会越慢。
-        </p>
-        <article v-for="task in codeBuddyTaskOptions" :key="task.key" class="task-profile-card">
-          <div class="task-profile-heading">
-            <div>
-              <strong>{{ task.label }}</strong>
-              <p class="muted small">{{ task.description }}</p>
-            </div>
-          </div>
-          <template v-if="config.documentLocalAgentProvider === 'workbuddy'">
-            <div class="settings-grid">
-              <label class="setting-field">
-                <span>本任务模型覆盖（可选）</span>
-                <select v-model="config.documentCodeBuddyTaskProfiles[task.key].model"
-                  @change="onTaskModelChange(task.key)">
-                  <option value="">留空继承上面的模型覆盖</option>
-                  <option v-for="model in codeBuddyModels" :key="model.id" :value="model.id">
-                    {{ model.id }}{{ model.credits != null ? '（' + model.credits + ' credits）' : '' }}
-                  </option>
-                </select>
-                <small class="muted">选择 CodeBuddy SDK 可识别的模型；列表来自本机服务 /api/codebuddy/models。</small>
-              </label>
-              <label v-if="hasMultipleContextWindowOptions(task.key)" class="setting-field">
-                <span>上下文窗口档位（可选）</span>
-                <select :value="String(config.documentCodeBuddyTaskProfiles[task.key].contextWindow ?? '')"
-                  @change="onContextWindowChange(task.key, $event)">
-                  <option value="">默认（模型 defaultLength）</option>
-                  <option v-for="option in codeBuddyContextWindowOptions[task.key]?.options || []"
-                    :key="option.value" :value="option.value">
-                    {{ option.name }}
-                  </option>
-                </select>
-                <small class="muted">
-                  留空使用模型默认档位；仅当模型声明多档窗口且每档不超过 maxInputTokens 时显示。
-                  此设置不更改模型物理上限，也不等同于 autoCompactWindow。
-                </small>
-              </label>
-              <label class="setting-field">
-                <span>备用模型（可选）</span>
-                <select v-model="config.documentCodeBuddyTaskProfiles[task.key].fallbackModel"
-                  @change="saveConfig('documentCodeBuddyTaskProfiles')">
-                  <option value="">留空（不启用备用）</option>
-                  <option v-for="model in fallbackModelOptions(task.key)" :key="model.id" :value="model.id">
-                    {{ model.id }}{{ model.credits != null ? '（' + model.credits + ' credits）' : '' }}
-                  </option>
-                </select>
-                <small class="muted">主模型不可用时尝试；列表来自本机服务 /api/codebuddy/models。</small>
-              </label>
-              <label class="setting-field">
-                <span>思考方式</span>
-                <select :value="config.documentCodeBuddyTaskProfiles[task.key].thinkingMode"
-                  @change="onThinkingModeChange(task.key, $event)">
-                  <option value="disabled">不思考（最快）</option>
-                  <option value="adaptive">自适应（由运行时决定）</option>
-                  <option value="enabled">思考（更慢，更稳）</option>
-                </select>
-                <small class="muted">每个文学任务都可单独选择；推理强度在下方独立配置。</small>
-              </label>
-              <label class="setting-field">
-                <span>推理强度</span>
-                <select v-model="config.documentCodeBuddyTaskProfiles[task.key].effort"
-                  @change="saveConfig('documentCodeBuddyTaskProfiles')">
-                  <option value="low">低 · 较快</option>
-                  <option value="medium">中 · 均衡</option>
-                  <option value="high">高 · 深入</option>
-                  <option value="xhigh">Extra High · 最深入</option>
-                </select>
-              </label>
-              <label class="setting-field">
-                <span>Prompt Cache 档位</span>
-                <select :value="config.documentCodeBuddyTaskProfiles[task.key].promptCacheRetention || 'long'"
-                  @change="onPromptCacheRetentionChange(task.key, $event)">
-                  <option value="long">long · 默认（1 小时）</option>
-                  <option value="short">short · 短 TTL（排障用）</option>
-                </select>
-                <small class="muted">Hy4 flash 缓存命中按 0.02 元/百万 Token 计价；未命中按 0.5 元/百万 Token。档位只是 TTL，前缀不匹配时不会命中。</small>
-              </label>
-            </div>
-          </template>
-          <label class="setting-field task-prompt-field">
-            <span>本任务附加 System Prompt</span>
-            <textarea v-model="config.documentCodeBuddyTaskProfiles[task.key].systemPromptAppendix"
-              rows="3" spellcheck="false"
-              placeholder="可选：补充本任务特有的指令；系统内置的证据、JSON 和安全约束仍会保留。"
-              @change="saveConfig('documentCodeBuddyTaskProfiles')" />
-            <small class="muted">附加指令放在内置任务契约之前，不会替换服务端必须保留的约束。</small>
-          </label>
-          <label v-if="task.key !== 'translation'" class="setting-field task-prompt-field">
-            <span>本任务 User Prompt 模板（可选）</span>
-            <textarea v-model="config.documentCodeBuddyTaskProfiles[task.key].userPromptTemplate"
-              rows="3" spellcheck="false"
-              placeholder="可用 {{CONTENT}} 插入系统构造的完整任务输入；留空使用内置模板。"
-              @change="saveConfig('documentCodeBuddyTaskProfiles')" />
-            <small class="muted">未填写占位符时，服务端会把完整内置任务输入追加到模板后，避免漏掉原文或 JSON 数据。</small>
-          </label>
-          <p v-if="task.key === 'translation'" class="muted small">
-            完整初译 System/User Prompt 仍在文学页的“文学翻译 Prompt”编辑器中；此处配置翻译专属推理选项和附加指令。
-          </p>
-          <details v-else class="built-in-prompt-preview">
-            <summary>查看服务端实际使用的内置 System Prompt（只读）</summary>
-            <pre v-if="builtInTaskPrompts[task.key]">{{ builtInTaskPrompts[task.key] }}</pre>
-            <p v-else-if="promptPreviewLoading" class="muted small">正在读取内置提示词…</p>
-            <p v-else-if="promptPreviewError" class="muted small">{{ promptPreviewError }}</p>
-            <p v-else class="muted small">请先启动并连接本机 Agent 服务，再读取内置提示词。</p>
-          </details>
-          <details v-if="task.key !== 'translation'" class="built-in-prompt-preview">
-            <summary>查看服务端内置 User Prompt / 输入结构（只读示例）</summary>
-            <pre v-if="builtInTaskUserPrompts[task.key]">{{ builtInTaskUserPrompts[task.key] }}</pre>
-            <p v-else-if="promptPreviewLoading" class="muted small">正在读取内置提示词…</p>
-            <p v-else-if="promptPreviewError" class="muted small">{{ promptPreviewError }}</p>
-            <p v-else class="muted small">请先启动并连接本机 Agent 服务，再读取内置提示词。</p>
-          </details>
-        </article>
-      </details>
-
-      <details class="strategy-settings">
-        <summary>高级运行策略</summary>
-        <p class="muted small">
-          仅影响通过本机 Local Agent 新建的文学翻译运行。修改后保存到文学配置，并在下一次运行生效。
-          服务端仍会校验并发预算；文学模式保留章节分批、人物记忆、证据边界和防剧透约束。
-        </p>
-        <label class="setting-field">
-          <span>文学审校强度</span>
-          <select v-model="config.documentReviewStrength" @change="onReviewStrengthChange">
-            <option v-for="option in reviewStrengthOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-          <small class="muted">{{ reviewStrengthHint }}</small>
-        </label>
-        <div class="settings-grid">
-          <label class="setting-field">
-            <span>每批最多片段数</span>
-            <select v-model.number="config.documentBatchMaxSegments" @change="saveConfig('documentBatchMaxSegments')">
-              <option :value="8">8 段</option>
-              <option :value="12">12 段</option>
-              <option :value="16">16 段（默认）</option>
-              <option :value="20">20 段</option>
-              <option :value="24">24 段</option>
-            </select>
-          </label>
-          <label class="setting-field">
-            <span>每批原文字符上限</span>
-            <select v-model.number="config.documentBatchMaxSourceChars" @change="saveConfig('documentBatchMaxSourceChars')">
-              <option :value="4000">4,000 字符</option>
-              <option :value="6000">6,000 字符</option>
-              <option :value="8000">8,000 字符（默认）</option>
-              <option :value="10000">10,000 字符</option>
-              <option :value="12000">12,000 字符</option>
-            </select>
-          </label>
-          <label class="setting-field">
-            <span>初译并发上限</span>
-            <select v-model.number="config.documentTranslationConcurrency" @change="saveConfig('documentTranslationConcurrency')">
-              <option :value="1">1 路</option>
-              <option :value="2">2 路</option>
-              <option :value="3">3 路</option>
-              <option :value="4">4 路（默认）</option>
-              <option :value="5">5 路</option>
-              <option :value="6">6 路</option>
-            </select>
-            <small class="muted">初译与审校共享默认 6 个会话槽；实际并发会按总槽位预算自动收敛，不会超出池容量。</small>
-          </label>
-          <label class="setting-field">
-            <span>审校基础并发</span>
-            <select v-model.number="config.documentReviewConcurrency" @change="saveConfig('documentReviewConcurrency')">
-              <option :value="1">1 路</option>
-              <option :value="2">2 路（默认）</option>
-              <option :value="3">3 路</option>
-              <option :value="4">4 路</option>
-            </select>
-            <small class="muted">审校基础并发越高，初译可用并发越少；初译未占用的会话槽会自动分配给审校。初译结束后，审校可使用会话池剩余容量。默认池为 6 槽，实际以服务端配置为准。</small>
-          </label>
-          <label class="setting-field">
-            <span>前文参考片段数</span>
-            <select v-model.number="config.documentPrecedingContextSegments" @change="saveConfig('documentPrecedingContextSegments')">
-              <option :value="0">不注入前文</option>
-              <option :value="2">2 段</option>
-              <option :value="4">4 段（默认）</option>
-              <option :value="6">6 段</option>
-            </select>
-            <small class="muted">只用于指代和场景消歧，不进入本批翻译结果；不能读取后续章节。</small>
-          </label>
-          <label class="setting-field">
-            <span>TranslationBrief 上下文预算</span>
-            <select v-model.number="config.documentContextBudgetChars" @change="saveConfig('documentContextBudgetChars')">
-              <option :value="8000">8,000 字符</option>
-              <option :value="12000">12,000 字符</option>
-              <option :value="16000">16,000 字符</option>
-              <option :value="18000">18,000 字符（默认）</option>
-            </select>
-            <small class="muted">预算不足时优先裁剪低优先级记忆；服务端硬上限为 18,000 字符。</small>
-          </label>
-          <label class="setting-field">
-            <span>单批模型调用最大尝试次数</span>
-            <select v-model.number="config.documentMaxModelAttempts" @change="saveConfig('documentMaxModelAttempts')">
-              <option :value="1">1 次（不重试）</option>
-              <option :value="2">2 次（默认，允许重试一次）</option>
-            </select>
-            <small class="muted">重试时只提交未返回的片段，不重发已成功的整批内容。</small>
-          </label>
-        </div>
-      </details>
     </div>
 
-    <label class="switch-line">
-      <input v-model="config.documentUseServerTranslation" type="checkbox" :disabled="config.documentUseLocalAgent"
-        @change="saveConfig('documentUseServerTranslation')" />
-      <span>通过远程服务翻译</span>
-    </label>
-    <p v-if="config.documentUseLocalAgent" class="muted small">文学翻译使用本机 Agent；网页和选中文本翻译仍使用它们自己的配置。</p>
+    <details class="settings-more">
+      <summary>更多设置</summary>
+      <div class="settings-more-body">
+        <label class="setting-field">
+          <span>翻译类型</span>
+          <select v-model="config.documentTranslationMode" @change="saveConfig('documentTranslationMode')">
+            <option value="technical">科技 / 信息翻译</option>
+            <option value="literary">文学翻译</option>
+          </select>
+        </label>
 
-    <details v-if="config.documentUseServerTranslation" class="settings-subpanel server-settings" open>
-      <summary>服务端翻译设置</summary>
-      <label class="setting-field">
-        <span>服务端翻译地址</span>
-        <input v-model="config.documentServerUrl" type="url" placeholder="https://s.sunxiunan.com/fanyi/page"
-          @change="saveConfig('documentServerUrl')" />
-      </label>
-      <label class="setting-field">
-        <span>服务端翻译 Provider</span>
-        <select v-model="config.documentProvider" @change="saveConfig('documentProvider')">
-          <option value="deepseek">DeepSeek</option>
-          <option value="openrouter">OpenRouter</option>
-          <option value="nvidia">NVIDIA</option>
-          <option value="cloudflare">Cloudflare</option>
-          <option value="gemini">Gemini</option>
-          <option value="opencode">OpenCode</option>
-        </select>
-      </label>
+        <div v-if="!config.documentUseLocalAgent" class="setting-field">
+          <label for="document-deepseek-key">DeepSeek API Key</label>
+          <input id="document-deepseek-key" v-model="config.documentDeepseekApiKey" type="password"
+            autocomplete="off" placeholder="输入 DeepSeek API Key" @change="saveConfig('documentDeepseekApiKey')" />
+        </div>
+
+        <template v-if="config.documentUseLocalAgent">
+          <label class="setting-field">
+            <span>模型覆盖（可选）</span>
+            <input v-model="config.documentLocalAgentModel" placeholder="auto；或 provider/model"
+              @change="onDocumentLocalAgentModelChange" />
+          </label>
+          <label class="setting-field">
+            <span>本机服务 Token（可选）</span>
+            <input v-model="config.documentLocalAgentToken" type="password" autocomplete="off"
+              placeholder="服务端未配置 Token 时留空" @change="saveConfig('documentLocalAgentToken')" />
+          </label>
+
+          <details class="strategy-settings task-profile-settings">
+            <summary>任务级模型与推理覆盖（6 项）</summary>
+            <article v-for="task in codeBuddyTaskOptions" :key="task.key" class="task-profile-card">
+              <div class="task-profile-heading">
+                <strong>{{ task.label }}</strong>
+                <p class="muted small">{{ task.description }}</p>
+              </div>
+              <template v-if="config.documentLocalAgentProvider === 'workbuddy'">
+                <div class="settings-grid">
+                  <label class="setting-field">
+                    <span>本任务模型（可选）</span>
+                    <select v-model="config.documentCodeBuddyTaskProfiles[task.key].model"
+                      @change="onTaskModelChange(task.key)">
+                      <option value="">继承上面的模型</option>
+                      <option v-for="model in codeBuddyModels" :key="model.id" :value="model.id">
+                        {{ model.id }}{{ model.credits != null ? '（' + model.credits + ' credits）' : '' }}
+                      </option>
+                    </select>
+                  </label>
+                  <label v-if="hasMultipleContextWindowOptions(task.key)" class="setting-field">
+                    <span>上下文窗口档位</span>
+                    <select :value="String(config.documentCodeBuddyTaskProfiles[task.key].contextWindow ?? '')"
+                      @change="onContextWindowChange(task.key, $event)">
+                      <option value="">默认</option>
+                      <option v-for="option in codeBuddyContextWindowOptions[task.key]?.options || []"
+                        :key="option.value" :value="option.value">
+                        {{ option.name }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="setting-field">
+                    <span>备用模型（可选）</span>
+                    <select v-model="config.documentCodeBuddyTaskProfiles[task.key].fallbackModel"
+                      @change="saveConfig('documentCodeBuddyTaskProfiles')">
+                      <option value="">不启用</option>
+                      <option v-for="model in fallbackModelOptions(task.key)" :key="model.id" :value="model.id">
+                        {{ model.id }}{{ model.credits != null ? '（' + model.credits + ' credits）' : '' }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="setting-field">
+                    <span>思考方式</span>
+                    <select :value="config.documentCodeBuddyTaskProfiles[task.key].thinkingMode"
+                      @change="onThinkingModeChange(task.key, $event)">
+                      <option value="disabled">不思考（最快）</option>
+                      <option value="adaptive">自适应</option>
+                      <option value="enabled">思考（更稳）</option>
+                    </select>
+                  </label>
+                  <label class="setting-field">
+                    <span>推理强度</span>
+                    <select v-model="config.documentCodeBuddyTaskProfiles[task.key].effort"
+                      @change="saveConfig('documentCodeBuddyTaskProfiles')">
+                      <option value="low">低 · 较快</option>
+                      <option value="medium">中 · 均衡</option>
+                      <option value="high">高 · 深入</option>
+                      <option value="xhigh">Extra High</option>
+                    </select>
+                  </label>
+                  <label class="setting-field">
+                    <span>Prompt Cache</span>
+                    <select :value="config.documentCodeBuddyTaskProfiles[task.key].promptCacheRetention || 'long'"
+                      @change="onPromptCacheRetentionChange(task.key, $event)">
+                      <option value="long">long · 默认</option>
+                      <option value="short">short · 排障用</option>
+                    </select>
+                  </label>
+                </div>
+              </template>
+              <label class="setting-field task-prompt-field">
+                <span>附加 System Prompt（可选）</span>
+                <textarea v-model="config.documentCodeBuddyTaskProfiles[task.key].systemPromptAppendix"
+                  rows="2" spellcheck="false"
+                  placeholder="补充本任务指令；内置证据、JSON 与安全约束仍保留。"
+                  @change="saveConfig('documentCodeBuddyTaskProfiles')" />
+              </label>
+              <label v-if="task.key !== 'translation'" class="setting-field task-prompt-field">
+                <span>User Prompt 模板（可选）</span>
+                <textarea v-model="config.documentCodeBuddyTaskProfiles[task.key].userPromptTemplate"
+                  rows="2" spellcheck="false"
+                  placeholder="可用 CONTENT 占位符插入完整任务输入；留空使用内置模板。"
+                  @change="saveConfig('documentCodeBuddyTaskProfiles')" />
+              </label>
+              <details v-if="task.key !== 'translation'" class="built-in-prompt-preview">
+                <summary>内置 System Prompt（只读）</summary>
+                <pre v-if="builtInTaskPrompts[task.key]">{{ builtInTaskPrompts[task.key] }}</pre>
+                <p v-else-if="promptPreviewLoading" class="muted small">正在读取…</p>
+                <p v-else-if="promptPreviewError" class="muted small">{{ promptPreviewError }}</p>
+                <p v-else class="muted small">连接本机 Agent 后可读取。</p>
+              </details>
+              <details v-if="task.key !== 'translation'" class="built-in-prompt-preview">
+                <summary>内置 User Prompt（只读）</summary>
+                <pre v-if="builtInTaskUserPrompts[task.key]">{{ builtInTaskUserPrompts[task.key] }}</pre>
+                <p v-else-if="promptPreviewLoading" class="muted small">正在读取…</p>
+                <p v-else-if="promptPreviewError" class="muted small">{{ promptPreviewError }}</p>
+                <p v-else class="muted small">连接本机 Agent 后可读取。</p>
+              </details>
+            </article>
+          </details>
+
+          <details class="strategy-settings">
+            <summary>高级运行策略</summary>
+            <label class="setting-field">
+              <span>文学审校强度</span>
+              <select v-model="config.documentReviewStrength" @change="onReviewStrengthChange">
+                <option v-for="option in reviewStrengthOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </label>
+            <div class="settings-grid">
+              <label class="setting-field">
+                <span>每批最多片段数</span>
+                <select v-model.number="config.documentBatchMaxSegments" @change="saveConfig('documentBatchMaxSegments')">
+                  <option :value="8">8 段</option>
+                  <option :value="12">12 段</option>
+                  <option :value="16">16 段（默认）</option>
+                  <option :value="20">20 段</option>
+                  <option :value="24">24 段</option>
+                </select>
+              </label>
+              <label class="setting-field">
+                <span>每批原文字符上限</span>
+                <select v-model.number="config.documentBatchMaxSourceChars" @change="saveConfig('documentBatchMaxSourceChars')">
+                  <option :value="4000">4,000 字符</option>
+                  <option :value="6000">6,000 字符</option>
+                  <option :value="8000">8,000 字符（默认）</option>
+                  <option :value="10000">10,000 字符</option>
+                  <option :value="12000">12,000 字符</option>
+                </select>
+              </label>
+              <label class="setting-field">
+                <span>初译并发上限</span>
+                <select v-model.number="config.documentTranslationConcurrency" @change="saveConfig('documentTranslationConcurrency')">
+                  <option :value="1">1 路</option>
+                  <option :value="2">2 路</option>
+                  <option :value="3">3 路</option>
+                  <option :value="4">4 路（默认）</option>
+                  <option :value="5">5 路</option>
+                  <option :value="6">6 路</option>
+                </select>
+              </label>
+              <label class="setting-field">
+                <span>审校基础并发</span>
+                <select v-model.number="config.documentReviewConcurrency" @change="saveConfig('documentReviewConcurrency')">
+                  <option :value="1">1 路</option>
+                  <option :value="2">2 路（默认）</option>
+                  <option :value="3">3 路</option>
+                  <option :value="4">4 路</option>
+                </select>
+              </label>
+              <label class="setting-field">
+                <span>前文参考片段数</span>
+                <select v-model.number="config.documentPrecedingContextSegments" @change="saveConfig('documentPrecedingContextSegments')">
+                  <option :value="0">不注入前文</option>
+                  <option :value="2">2 段</option>
+                  <option :value="4">4 段（默认）</option>
+                  <option :value="6">6 段</option>
+                </select>
+              </label>
+              <label class="setting-field">
+                <span>TranslationBrief 预算</span>
+                <select v-model.number="config.documentContextBudgetChars" @change="saveConfig('documentContextBudgetChars')">
+                  <option :value="8000">8,000 字符</option>
+                  <option :value="12000">12,000 字符</option>
+                  <option :value="16000">16,000 字符</option>
+                  <option :value="18000">18,000 字符（默认）</option>
+                </select>
+              </label>
+              <label class="setting-field">
+                <span>单批最大尝试次数</span>
+                <select v-model.number="config.documentMaxModelAttempts" @change="saveConfig('documentMaxModelAttempts')">
+                  <option :value="1">1 次（不重试）</option>
+                  <option :value="2">2 次（默认）</option>
+                </select>
+              </label>
+            </div>
+          </details>
+        </template>
+
+        <label class="switch-line">
+          <input v-model="config.documentUseServerTranslation" type="checkbox" :disabled="config.documentUseLocalAgent"
+            @change="saveConfig('documentUseServerTranslation')" />
+          <span>通过远程服务翻译</span>
+        </label>
+        <details v-if="config.documentUseServerTranslation" class="settings-subpanel server-settings">
+          <summary>远程服务设置</summary>
+          <label class="setting-field">
+            <span>服务端翻译地址</span>
+            <input v-model="config.documentServerUrl" type="url" placeholder="https://s.sunxiunan.com/fanyi/page"
+              @change="saveConfig('documentServerUrl')" />
+          </label>
+          <label class="setting-field">
+            <span>服务端翻译 Provider</span>
+            <select v-model="config.documentProvider" @change="saveConfig('documentProvider')">
+              <option value="deepseek">DeepSeek</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="nvidia">NVIDIA</option>
+              <option value="cloudflare">Cloudflare</option>
+              <option value="gemini">Gemini</option>
+              <option value="opencode">OpenCode</option>
+            </select>
+          </label>
+        </details>
+      </div>
     </details>
 
     <div class="connection-footer">
       <button type="button" class="link-button" :disabled="checking" @click="checkConfiguration">
-        {{ checking ? '检查中…' : '检查当前翻译配置' }}
+        {{ checking ? '检查中…' : '检查当前配置' }}
       </button>
       <span v-if="configStatus === 'ok'" class="connection-ok">配置检查通过</span>
       <span v-else-if="configStatus === 'fail'" class="connection-fail">{{ configStatusDetail || '配置检查失败' }}</span>
@@ -867,6 +836,25 @@ async function checkConfiguration() {
   border-radius: 8px;
   background: #f8fafc;
 }
+.agent-summary {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: end;
+}
+.agent-summary .connection-row { grid-column: 1 / -1; }
+.settings-more {
+  padding-top: .65rem;
+  border-top: 1px solid #eaeef2;
+}
+.settings-more > summary {
+  cursor: pointer;
+  color: #57606a;
+  font-size: .82rem;
+}
+.settings-more-body {
+  display: grid;
+  gap: .85rem;
+  padding-top: .8rem;
+}
 .server-settings summary,
 .strategy-settings summary {
   cursor: pointer;
@@ -955,7 +943,7 @@ async function checkConfiguration() {
   font-size: .8rem;
 }
 @media (max-width: 640px) {
-  .settings-grid { grid-template-columns: 1fr; }
+  .settings-grid, .agent-summary { grid-template-columns: 1fr; }
   .settings-heading { flex-direction: column; }
 }
 </style>

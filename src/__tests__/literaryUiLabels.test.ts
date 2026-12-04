@@ -30,8 +30,12 @@ describe('文学翻译 UI 命名', () => {
   it('设置与 Agent 工作区的用户可见文案使用文学/作品', () => {
     const settings = read('src/entrypoints/document/DocumentTranslationSettings.vue');
     const workspace = read('src/entrypoints/document/DocumentAgentWorkspace.vue');
-    expect(settings).toContain('这些配置只影响文学翻译');
+    expect(settings).toContain('仅影响文学翻译，不改变网页翻译。');
     expect(settings).toContain("label: '文学初译'");
+    // 高级选项默认收起，避免首屏被几十个配置项淹没。
+    expect(settings).toContain('<details class="settings-more">');
+    expect(settings).toContain('<summary>更多设置</summary>');
+    expect(settings).not.toContain('<details v-if="config.documentUseServerTranslation" class="settings-subpanel server-settings" open>');
     expect(workspace).toContain('正在恢复文学翻译进度');
     expect(workspace).toContain('这部作品的原文已经变化');
   });

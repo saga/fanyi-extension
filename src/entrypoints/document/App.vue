@@ -39,7 +39,7 @@
       <p class="dz-title">把文件拖到这里，或</p>
       <button class="btn primary" @click="pickFile">选择文件</button>
       <p class="dz-hint">
-        支持 TXT / Markdown / HTML / SRT / VTT / JSON / PDF / DOCX / EPUB。启用本机 Agent 时，EPUB/PDF 由本机解析（默认原文件上限 512 MiB）；其他模式仍受扩展本地解析上限约束。
+        支持 TXT / MD / HTML / SRT / VTT / JSON / PDF / DOCX / EPUB。本机 Agent 下 EPUB/PDF 由本机解析，上限 512 MiB。
       </p>
       <input ref="fileInput" type="file" class="hidden-input" :accept="DOCUMENT_ACCEPT_ATTR"
         @change="onFilePicked" />
@@ -105,7 +105,7 @@
       >
         <div class="preprocessing-gate-copy">
           <strong>{{ preprocessingGateTitle(translationPreprocessingReadiness.reason) }}</strong>
-          <p>全书预处理、文学记忆和翻译结果均由本机服务统一保存。扩展只负责展示与编辑，不单独持久化业务数据。完成后翻译批次会使用对应版本的全书上下文。</p>
+          <p>预处理与译文均由本机服务保存；完成后自动使用对应版本的全书上下文。</p>
           <p v-if="contextGraphState.runId" class="preprocessing-gate-meta">
             预处理任务 {{ contextGraphState.runId }}
             <span v-if="contextGraphPhaseLabel"> · {{ contextGraphPhaseLabel }}</span>

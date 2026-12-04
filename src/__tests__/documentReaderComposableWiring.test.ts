@@ -84,7 +84,7 @@ describe('document reader composable wiring', () => {
     expect(idbRead).toBeGreaterThan(localAgentBranch);
     expect(restoreBody.slice(localAgentBranch, idbRead)).toContain('restoredFromLocalService = !!saved');
 
-    expect(source).toContain('全书预处理、文学记忆和翻译结果均由本机服务统一保存');
+    expect(source).toContain('预处理与译文均由本机服务保存');
 
     const checkpointStart = source.indexOf('async function loadDocumentCheckpointFromLocalService()');
     const checkpointEnd = source.indexOf('async function persistCurrentSession()', checkpointStart);
@@ -326,8 +326,8 @@ describe('reader toolbar literary reasoning policy', () => {
     );
     expect(settings).toContain('onThinkingModeChange(task.key, $event)');
     expect(settings).toContain('<option value="disabled">不思考（最快）</option>');
-    expect(settings).toContain('<option value="adaptive">自适应（由运行时决定）</option>');
-    expect(settings).toContain('<option value="enabled">思考（更慢，更稳）</option>');
+    expect(settings).toContain('<option value="adaptive">自适应</option>');
+    expect(settings).toContain('<option value="enabled">思考（更稳）</option>');
     expect(settings).not.toContain('<strong>固定启用</strong>');
     expect(settings).not.toContain('小说文学初译始终启用思考');
     expect(config).not.toContain("const thinkingMode = task === 'translation'");
@@ -348,9 +348,9 @@ describe('reader toolbar literary reasoning policy', () => {
       'utf8',
     );
     expect(settings).toContain('onPromptCacheRetentionChange(task.key, $event)');
-    expect(settings).toContain('<option value="long">long · 默认（1 小时）</option>');
-    expect(settings).toContain('<option value="short">short · 短 TTL（排障用）</option>');
-    expect(settings).toContain('缓存命中按 0.02 元/百万 Token');
+    expect(settings).toContain('<option value="long">long · 默认</option>');
+    expect(settings).toContain('<option value="short">short · 排障用</option>');
+    expect(settings).toContain('<span>Prompt Cache</span>');
     expect(config).toContain("promptCacheRetention: 'long'");
     expect(config).toContain("['short', 'long'].includes(value.promptCacheRetention)");
   });
@@ -399,7 +399,7 @@ describe('reader toolbar literary reasoning policy', () => {
     expect(body).toContain('<select v-model="config.documentCodeBuddyTaskProfiles[task.key].fallbackModel"');
     expect(body).toContain('v-for="model in fallbackModelOptions(task.key)"');
     expect(body).not.toContain('<input');
-    expect(body).toContain('<option value="">留空（不启用备用）</option>');
+    expect(body).toContain('<option value="">不启用</option>');
     // 已存的自定义/旧默认值不能因下拉而丢失。
     expect(settings).toContain('function fallbackModelOptions(');
     const helper = settings.indexOf('function fallbackModelOptions(');
