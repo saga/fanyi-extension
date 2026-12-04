@@ -8,7 +8,7 @@ describe('normalizeContextWindowOption', () => {
       currentValue: '300000',
       options: [{ value: '300000', name: '300K' }, { value: '1000000', name: '1M' }],
     })?.options).toEqual([{ value: '300000', name: '300K' }, { value: '1000000', name: '1M' }]);
-    expect(normalizeContextWindowOption({ id: 'deepseek-v4.1-flash', maxInputTokens: 1_000_000 })).toBeUndefined();
+    expect(normalizeContextWindowOption({ id: 'hy4flash', maxInputTokens: 1_000_000 })).toBeUndefined();
   });
 
   it('hides one-tier, duplicate, nonnumeric, and invalid-current-value options', () => {

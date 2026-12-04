@@ -114,7 +114,7 @@ describe('轨迹身份信息去重', () => {
   it('详情行不再重复 project-id / run-id / model', () => {
     const detail = agentTrajectoryDetail(event(1, '2026-11-29T08:00:00.000Z', {
       provider: 'workbuddy',
-      model: 'deepseek-v4.1-flash',
+      model: 'hy4flash',
       thinkingMode: 'adaptive',
       effort: 'high',
       inputTokens: 100,
@@ -130,10 +130,10 @@ describe('轨迹身份信息去重', () => {
   it('装饰后的事件提供统一的模型信息，供 meta 行单独渲染', () => {
     const [row] = decorateAgentTrajectoryEvents([event(1, '2026-11-29T08:00:00.000Z', {
       provider: 'workbuddy',
-      taskProfile: { model: 'deepseek-v4.1-flash', effort: 'high' },
+      taskProfile: { model: 'hy4flash', effort: 'high' },
     })]);
     expect(row.trajectoryModelInfo.provider).toBe('workbuddy');
-    expect(row.trajectoryModelInfo.model).toBe('deepseek-v4.1-flash');
+    expect(row.trajectoryModelInfo.model).toBe('hy4flash');
     expect(row.trajectoryModelInfo.effort).toBe('high');
   });
 });

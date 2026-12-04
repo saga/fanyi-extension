@@ -159,27 +159,27 @@ export interface Config {
 
 export const DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES: DocumentCodeBuddyTaskProfiles = {
   translation: {
-    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'enabled', effort: 'low',
+    model: 'hy4flash', fallbackModel: 'hy3', thinkingMode: 'enabled', effort: 'low',
     promptCacheRetention: 'long', systemPromptAppendix: '', userPromptTemplate: '',
   },
   accuracyReview: {
-    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'medium', promptCacheRetention: 'long',
+    model: 'hy4flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'medium', promptCacheRetention: 'long',
     systemPromptAppendix: '', userPromptTemplate: '',
   },
   styleReview: {
-    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
+    model: 'hy4flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
     systemPromptAppendix: '', userPromptTemplate: '',
   },
   chineseEditorial: {
-    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
+    model: 'hy4flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
     systemPromptAppendix: '', userPromptTemplate: '',
   },
   literaryAnalysis: {
-    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
+    model: 'hy4flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
     systemPromptAppendix: '', userPromptTemplate: '',
   },
   contextGraph: {
-    model: 'deepseek-v4.1-flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
+    model: 'hy4flash', fallbackModel: 'hy3', thinkingMode: 'adaptive', effort: 'high', promptCacheRetention: 'long',
     systemPromptAppendix: '', userPromptTemplate: '',
   },
 };

@@ -171,7 +171,7 @@ describe('config', () => {
       expect(config.documentCodeBuddyTaskProfiles.styleReview.effort).toBe('xhigh');
       expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.thinkingMode).toBe('adaptive');
       expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.effort).toBe('high');
-      expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.model).toBe('deepseek-v4.1-flash');
+      expect(config.documentCodeBuddyTaskProfiles.chineseEditorial.model).toBe('hy4flash');
     });
 
     it('preserves an explicitly configured document source language', async () => {
