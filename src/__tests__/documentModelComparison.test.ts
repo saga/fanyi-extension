@@ -68,12 +68,12 @@ describe('三模型对比结果展示', () => {
     expect(template).toContain('公共完整 System Prompt');
     expect(template).toContain('完整 System Prompt（留空继承公共/项目设置）');
     expect(template).toContain('effectivePromptSnapshot?.systemPrompt');
-    expect(template).toContain('choice.systemPromptOverride ||');
+    expect(template).toContain('comparisonPrompts.value[key].systemPromptOverride.trim()');
     expect(template).toContain('模型 A/B/C 独立 Prompt');
     expect(template).toContain('getConfig, setConfig');
     expect(template).toContain('promptOverrides?.systemPromptAppendix');
-    expect(template).toContain('choice.systemPromptAppendix ||');
-    expect(template).toContain('choice.userPromptTemplate ||');
+    expect(template).toContain('comparisonPrompts.value.sharedSystemPromptAppendix');
+    expect(template).toContain('comparisonPrompts.value.sharedUserPromptTemplate');
 
   });
 
