@@ -32,6 +32,15 @@ export interface DocumentCodeBuddyTaskProfile {
 }
 export type DocumentCodeBuddyTaskProfiles = Record<DocumentCodeBuddyTaskKey, DocumentCodeBuddyTaskProfile>;
 
+/** Persisted prompt controls for the independent A/B/C initial-translation comparison. */
+export interface DocumentModelComparisonPrompts {
+  sharedSystemPromptAppendix: string;
+  sharedUserPromptTemplate: string;
+  modelA: { systemPromptAppendix: string; userPromptTemplate: string };
+  modelB: { systemPromptAppendix: string; userPromptTemplate: string };
+  modelC: { systemPromptAppendix: string; userPromptTemplate: string };
+}
+
 export type DocumentReviewStrength = 'strong' | 'medium' | 'weak' | 'off';
 
 export const DOCUMENT_REVIEW_STRENGTH_OPTIONS: ReadonlyArray<{
@@ -130,6 +139,8 @@ export interface Config {
   documentLocalAgentToken: string;
   /** Separate CodeBuddy reasoning/prompt profile for each local document task. */
   documentCodeBuddyTaskProfiles: DocumentCodeBuddyTaskProfiles;
+  /** Shared + per-model prompt configuration for the three-model comparison. */
+  documentModelComparisonPrompts: DocumentModelComparisonPrompts;
 
   /** Literature Service document translation strategy; all limits are validated again by the service. */
   documentBatchMaxSegments: number;
@@ -280,6 +291,12 @@ const defaultConfig: Config = {
   documentLocalAgentModel: 'auto',
   documentLocalAgentToken: '',
   documentCodeBuddyTaskProfiles: DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES,
+  documentModelComparisonPrompts: {
+    sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
+    modelA: { systemPromptAppendix: '', userPromptTemplate: '' },
+    modelB: { systemPromptAppendix: '', userPromptTemplate: '' },
+    modelC: { systemPromptAppendix: '', userPromptTemplate: '' },
+  },
 
   documentBatchMaxSegments: 16,
   documentBatchMaxSourceChars: 8000,
@@ -339,6 +356,23 @@ export async function getConfig(): Promise<Config> {
   merged.translationMode = merged.translationMode === 'literary' ? 'literary' : 'technical';
   merged.documentTranslationMode = merged.documentTranslationMode === 'literary' ? 'literary' : 'technical';
   merged.documentCodeBuddyTaskProfiles = normalizeDocumentCodeBuddyTaskProfiles(merged.documentCodeBuddyTaskProfiles);
+  const comparisonPrompts = stored.documentModelComparisonPrompts && typeof stored.documentModelComparisonPrompts === 'object'
+    ? stored.documentModelComparisonPrompts as Partial<DocumentModelComparisonPrompts>
+    : {};
+  const normalizeComparisonPrompt = (value: unknown) => {
+    const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    return {
+      systemPromptAppendix: typeof raw.systemPromptAppendix === 'string' ? raw.systemPromptAppendix.slice(0, 20000) : '',
+      userPromptTemplate: typeof raw.userPromptTemplate === 'string' ? raw.userPromptTemplate.slice(0, 30000) : '',
+    };
+  };
+  merged.documentModelComparisonPrompts = {
+    sharedSystemPromptAppendix: typeof comparisonPrompts.sharedSystemPromptAppendix === 'string' ? comparisonPrompts.sharedSystemPromptAppendix.slice(0, 20000) : '',
+    sharedUserPromptTemplate: typeof comparisonPrompts.sharedUserPromptTemplate === 'string' ? comparisonPrompts.sharedUserPromptTemplate.slice(0, 30000) : '',
+    modelA: normalizeComparisonPrompt(comparisonPrompts.modelA),
+    modelB: normalizeComparisonPrompt(comparisonPrompts.modelB),
+    modelC: normalizeComparisonPrompt(comparisonPrompts.modelC),
+  };
   merged.documentReviewStrength = normalizeDocumentReviewStrength(merged.documentReviewStrength);
   // 文档翻译默认不指定源语言：空值或缺失一律按 auto 处理，由模型自行判断原文语言。
   // 显式选过具体语言的用户保持原值，这里只兜住空值，避免下拉框显示空白、请求里发出空字符串。
