@@ -32,6 +32,12 @@ describe('三模型对比结果展示', () => {
     expect(template).toContain('v-if="activeComparison.modelC"');
     expect(template).not.toContain('comparison-columns');
     expect(template).toContain('font-size: 1.02rem');
+    expect(template).toContain('内部调用明细');
+    expect(template).toContain('Session ID');
+    expect(template).toContain('Agent 轮数');
+    expect(template).toContain('usageSummary?.totalTokens');
+    expect(template).toContain('并发数');
+    expect(template).toContain('Fresh（独立会话）');
     const readerCss = readFileSync(
       process.cwd() + '/src/entrypoints/document/documentReaderStyles.css', 'utf8',
     );
