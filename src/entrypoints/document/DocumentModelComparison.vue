@@ -124,7 +124,12 @@
 
       <section class="comparison-prompt-settings">
         <h4>本次对比 Prompt</h4>
-        <p class="muted small">公共指令默认对 A/B/C 生效；模型专属指令只追加到对应模型。User Prompt 模板可用 &#123;&#123;CONTENT&#125;&#125; 插入完整任务输入。留空则沿用项目当前模板。修改后保存，后续对比生效。</p>
+        <p class="muted small">System Prompt 留空时继承正式项目 Prompt；填写后以独立 Prompt 替换项目可编辑部分。服务端 Runtime Contract、结构化 Schema 和 ID 校验始终保留。附加指令在继承/替换内容后追加。User Prompt 模板可用 &#123;&#123;CONTENT&#125;&#125; 插入完整任务输入。</p>
+        <label>
+          <strong>公共完整 System Prompt（留空继承正式项目）</strong>
+          <textarea v-model="comparisonPrompts.sharedSystemPromptOverride" rows="5" spellcheck="false"
+            placeholder="留空继承项目文学翻译 Prompt；填写后作为本次对比的独立 System Prompt。" />
+        </label>
         <label>
           <strong>公共 System Prompt 附加指令</strong>
           <textarea v-model="comparisonPrompts.sharedSystemPromptAppendix" rows="4" spellcheck="false"
@@ -139,16 +144,19 @@
           <summary>模型 A/B/C 独立 Prompt</summary>
           <div class="comparison-prompt-model">
             <strong>模型 A</strong>
+            <label>完整 System Prompt（留空继承公共/项目设置）<textarea v-model="comparisonPrompts.modelA.systemPromptOverride" rows="4" spellcheck="false" /></label>
             <label>System Prompt 附加指令<textarea v-model="comparisonPrompts.modelA.systemPromptAppendix" rows="3" spellcheck="false" /></label>
             <label>User Prompt 模板<textarea v-model="comparisonPrompts.modelA.userPromptTemplate" rows="3" spellcheck="false" placeholder="留空继承公共模板" /></label>
           </div>
           <div class="comparison-prompt-model">
             <strong>模型 B</strong>
+            <label>完整 System Prompt（留空继承公共/项目设置）<textarea v-model="comparisonPrompts.modelB.systemPromptOverride" rows="4" spellcheck="false" /></label>
             <label>System Prompt 附加指令<textarea v-model="comparisonPrompts.modelB.systemPromptAppendix" rows="3" spellcheck="false" /></label>
             <label>User Prompt 模板<textarea v-model="comparisonPrompts.modelB.userPromptTemplate" rows="3" spellcheck="false" placeholder="留空继承公共模板" /></label>
           </div>
           <div class="comparison-prompt-model">
             <strong>模型 C</strong>
+            <label>完整 System Prompt（留空继承公共/项目设置）<textarea v-model="comparisonPrompts.modelC.systemPromptOverride" rows="4" spellcheck="false" /></label>
             <label>System Prompt 附加指令<textarea v-model="comparisonPrompts.modelC.systemPromptAppendix" rows="3" spellcheck="false" /></label>
             <label>User Prompt 模板<textarea v-model="comparisonPrompts.modelC.userPromptTemplate" rows="3" spellcheck="false" placeholder="留空继承公共模板" /></label>
           </div>
@@ -220,6 +228,8 @@
                 <dt>Schema / 原文</dt><dd>{{ formatTokens(entry.value.promptMetrics?.schemaChars) }} / {{ formatTokens(entry.value.promptMetrics?.sourceChars) }} 字符</dd>
                 <dt>前文片段 / 上下文</dt><dd>{{ entry.value.promptMetrics?.precedingSegmentCount ?? '—' }} 段 / {{ formatTokens(entry.value.promptMetrics?.contextChars) }} 字符</dd>
                 <dt>Prompt 指纹</dt><dd>{{ entry.value.promptMetrics?.fingerprint || '—' }}</dd>
+                <dt>最终 System Prompt</dt><dd><pre>{{ entry.value.effectivePromptSnapshot?.systemPrompt || '旧记录未保存完整快照' }}</pre></dd>
+                <dt>最终 User Prompt</dt><dd><pre>{{ entry.value.effectivePromptSnapshot?.userPrompt || '旧记录未保存完整快照' }}</pre></dd>
                 <dt>System Prompt 附加指令</dt><dd><pre>{{ entry.value.promptOverrides?.systemPromptAppendix || '未单独覆盖' }}</pre></dd>
                 <dt>User Prompt 模板</dt><dd><pre>{{ entry.value.promptOverrides?.userPromptTemplate || '沿用项目模板' }}</pre></dd>
                 <dt>开始 / 结束</dt><dd>{{ entry.value.startedAt ? formatDate(entry.value.startedAt) : '—' }} / {{ entry.value.finishedAt ? formatDate(entry.value.finishedAt) : '—' }}</dd>
@@ -270,7 +280,7 @@ import { getConfig, setConfig, type DocumentModelComparisonPrompts } from '@/ent
 type Provider = 'workbuddy' | 'opencode';
 type ThinkingMode = 'disabled' | 'adaptive' | 'enabled';
 type Effort = 'low' | 'medium' | 'high' | 'xhigh';
-type ModelChoice = { provider: Provider; model: string; thinkingMode: ThinkingMode; effort: Effort; systemPromptAppendix?: string; userPromptTemplate?: string };
+type ModelChoice = { provider: Provider; model: string; thinkingMode: ThinkingMode; effort: Effort; systemPromptOverride?: string; systemPromptAppendix?: string; userPromptTemplate?: string };
 type ModelResult = {
   provider: Provider; requestedModel: string; effectiveModel?: string;
   thinkingMode?: ThinkingMode; effort?: Effort; status: string;
@@ -283,7 +293,8 @@ type ModelResult = {
   requestId?: string; sessionScope?: string; sessionId?: string | null;
   sessionFresh?: boolean; sessionMode?: string; cacheRetention?: string | null;
   promptMetrics?: { systemPromptChars?: number; userPromptChars?: number; schemaChars?: number; sourceChars?: number; precedingSegmentCount?: number; contextChars?: number; fingerprint?: string };
-  promptOverrides?: { systemPromptAppendix?: string; userPromptTemplate?: string };
+  promptOverrides?: { systemPromptOverride?: string; systemPromptAppendix?: string; userPromptTemplate?: string };
+  effectivePromptSnapshot?: { systemPrompt?: string; userPrompt?: string; schema?: unknown; fingerprint?: string };
 };
 type ComparisonRecord = {
   comparisonId: string; sourceRevisionId: string; segmentIds: string[];
@@ -306,9 +317,9 @@ const modelA = ref<ModelChoice>({ provider: 'workbuddy', model: 'auto', thinking
 const modelB = ref<ModelChoice>({ provider: 'workbuddy', model: 'auto', thinkingMode: 'enabled', effort: 'low' });
 const modelC = ref<ModelChoice>({ provider: 'workbuddy', model: 'auto', thinkingMode: 'enabled', effort: 'low' });
 const thirdModelEnabled = ref(true);
-const emptyModelPrompt = () => ({ systemPromptAppendix: '', userPromptTemplate: '' });
+const emptyModelPrompt = () => ({ systemPromptOverride: '', systemPromptAppendix: '', userPromptTemplate: '' });
 const comparisonPrompts = ref<DocumentModelComparisonPrompts>({
-  sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
+  sharedSystemPromptOverride: '', sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
   modelA: emptyModelPrompt(), modelB: emptyModelPrompt(), modelC: emptyModelPrompt(),
 });
 const promptSaving = ref(false);
@@ -342,6 +353,8 @@ let pollHandle: ReturnType<typeof setInterval> | null = null;
 const activeModelChoices = computed(() => {
   const withPrompt = (choice: ModelChoice, key: 'modelA' | 'modelB' | 'modelC') => ({
     ...choice,
+    systemPromptOverride: comparisonPrompts.value[key].systemPromptOverride.trim()
+      || comparisonPrompts.value.sharedSystemPromptOverride.trim(),
     systemPromptAppendix: [
       comparisonPrompts.value.sharedSystemPromptAppendix,
       comparisonPrompts.value[key].systemPromptAppendix,
