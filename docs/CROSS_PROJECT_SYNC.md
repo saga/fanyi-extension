@@ -6,6 +6,21 @@
 >
 > **更新日期**：2026-11-20。自动同步检查清单包含 **25 组**：17 组网页翻译共享模块 + 8 组纯函数文档解析模块。原日语专属文风及其自动升级策略已移除；日语仍作为普通源语言处理。`cacheKey.ts` 和 `service/_service.ts` 存在有意的平台扩展差异，按语义契约校验，不纳入字节级比较。
 
+## Literature Service 文学小说 Prompt 的唯一来源（2026-12-05）
+
+本节与上面的网页翻译同步清单区分：网页翻译 Worker 仍需要自己的运行时代码；**EPUB/PDF 文学小说翻译的 Prompt 由 fanyi-extension 维护，Literature Service 不再复制文学质量指令**。
+
+- 文学初译 System Prompt：`src/entrypoints/service/prompt-style.ts`（`buildLiterarySystemContent`）及 `App.vue` 中拼装的全书文学上下文。
+- 文学初译 User Prompt：`src/entrypoints/document/documentReaderFormat.ts` 中的 `BUILT_IN_USER_PROMPT_TEMPLATE`。
+- 项目级完整 System/User Prompt：阅读页“提示词”编辑器保存到扩展配置，并同步到 Literature Service 项目；修改只影响后续请求，不自动重写已有译文。
+- 准确性审校、文风审校、中文编辑、文学分析、Context Graph 等任务：通过 `documentCodeBuddyTaskProfiles` 配置各自的 System Prompt 附加指令和 User Prompt 模板；它们是不同任务，不应强行合并为一个 Prompt。
+- 三模型初译对比：通过 `documentModelComparisonPrompts` 配置公共 System/User 指令以及 A/B/C 模型独立追加指令/模板。配置保存在扩展端；请求携带最终生效的每模型覆盖，Literature Service 将配置快照写入对比结果，Prompt 指纹对应实际请求。
+- Literature Service 的 `translationSchema.ts` 不再保存文学质量 Prompt；`LITERARY_TRANSLATION_CONTRACT` 为空的兼容符号。服务端仍保留 JSON Schema、ID/片段完整性校验、规范译名保护、上下文边界等程序化硬约束。这些不是供用户随意关闭的文风 Prompt。
+- 用户修改 Prompt 不改变 Structured Output Schema，不允许通过 Prompt 覆盖服务端的 ID 校验、保护标记校验或安全边界。
+
+**维护规则：** 新增文学翻译/审校/分析 Prompt 时，先放入 fanyi-extension 的默认 Prompt 或任务配置；不要在 vocal-saga 的 Literature Service 另写一份同义文本。服务端只保留执行所需的程序化约束。修改默认 Prompt 后，应同步更新对应测试，并验证扩展端实际发送内容与服务端 Prompt 指纹。
+
+---
 ## 项目定位
 
 | 项目 | 定位 | DOM 环境 |
