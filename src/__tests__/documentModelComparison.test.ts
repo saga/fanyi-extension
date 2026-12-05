@@ -84,6 +84,19 @@ describe('三模型对比结果展示', () => {
   });
 });
 
+describe('文学翻译默认 Prompt', () => {
+  it('明确要求文学质量、自然中文表达和避免 AI 腔，同时保留 JSON 结构', () => {
+    const prompt = readFileSync(
+      process.cwd() + '/src/entrypoints/document/documentReaderFormat.ts', 'utf8',
+    );
+    expect(prompt).toContain('成熟文学译者');
+    expect(prompt).toContain('有文学质感');
+    expect(prompt).toContain('明显的 AI 腔');
+    expect(prompt).toContain('不得增删事实或情节');
+    expect(prompt).toContain('{{CONTENT}}');
+  });
+});
+
 describe('双模型对比面板选项', () => {
   it('Workbuddy 下拉含 auto、目录模型，且保留 A/B 自定义标识', () => {
     expect(buildModelOptions([' claude-a ', 'claude-b', 'claude-a', ''], ['custom-a', 'auto']))
