@@ -101,6 +101,22 @@ describe('config', () => {
       expect(config.documentTranslationMode).toBe('literary');
     });
 
+    it('persists shared and per-model comparison prompt settings', async () => {
+      await setConfig({
+        documentModelComparisonPrompts: {
+          sharedSystemPromptAppendix: '公共文学翻译要求',
+          sharedUserPromptTemplate: '请处理 {{CONTENT}}',
+          modelA: { systemPromptAppendix: 'A 的风格约束', userPromptTemplate: '' },
+          modelB: { systemPromptAppendix: '', userPromptTemplate: 'B 专用模板 {{CONTENT}}' },
+          modelC: { systemPromptAppendix: '', userPromptTemplate: '' },
+        },
+      });
+      const config = await getConfig();
+      expect(config.documentModelComparisonPrompts.sharedSystemPromptAppendix).toBe('公共文学翻译要求');
+      expect(config.documentModelComparisonPrompts.modelA.systemPromptAppendix).toBe('A 的风格约束');
+      expect(config.documentModelComparisonPrompts.modelB.userPromptTemplate).toBe('B 专用模板 {{CONTENT}}');
+    });
+
     it('does not inherit the webpage technical mode when no document mode was saved', async () => {
       store['local:config'] = { translationMode: 'technical' };
       const config = await getConfig();
