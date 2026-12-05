@@ -133,6 +133,14 @@ function buildTranslationBody(
   };
 }
 
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return 'unknown';
+  }
+}
+
 async function callApi(
   apiKey: string,
   body: string,
@@ -140,10 +148,11 @@ async function callApi(
 ): Promise<string> {
   const isLocalAgentEndpoint = endpoint !== DEFAULT_API_URL;
   const serviceLabel = isLocalAgentEndpoint ? 'Literature Service' : 'DeepSeek API';
+  const host = endpointHost(endpoint);
   try {
     logger.debug(
-      '[' + (isLocalAgentEndpoint ? 'LocalAgent' : 'DeepSeek') + '] request start',
-      { endpoint, requestChars: body.length },
+      '[' + (isLocalAgentEndpoint ? 'LiteratureService' : 'DeepSeek') + '] request start',
+      { host, requestChars: body.length },
     );
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -153,40 +162,73 @@ async function callApi(
       signal: AbortSignal.timeout(MODEL_FETCH_TIMEOUT_MS),
     });
 
-    logger.debug('[' + (isLocalAgentEndpoint ? 'LocalAgent' : 'DeepSeek') + '] Response status:', response.status);
+    logger.debug('[' + (isLocalAgentEndpoint ? 'LiteratureService' : 'DeepSeek') + '] Response status:', response.status);
 
     const responseText = await response.text().catch(() => '');
 
     if (!response.ok) {
       let errorMessage = `HTTP ${response.status}`;
 
-      if (isLocalAgentEndpoint) {
-        logger.error('[LocalAgent] HTTP request failed', {
-          endpoint,
-          status: response.status,
-          responseBody: responseText.slice(0, 2000),
-        });
-      }
-
+      let serviceRequestId = '';
+      let safeErrorType = '';
+      let safeErrorCode = '';
+      let safeProvider = '';
+      let safeModel = '';
+      let outputChars: number | undefined;
+      let durationMs: number | undefined;
       try {
         const errorJson = JSON.parse(responseText);
         if (errorJson.error) {
           errorMessage += ` - ${errorJson.error.message || errorJson.error}`;
-          if (errorJson.error.type) errorMessage += ` [${errorJson.error.type}]`;
-          if (errorJson.error.code) errorMessage += ` (code: ${errorJson.error.code})`;
-          // Local-agent failures include a request ID that can be matched to the service log/history.
-          if (errorJson.error.request_id) errorMessage += ` (local request: ${errorJson.error.request_id})`;
-          if (errorJson.error.provider) errorMessage += ` (provider: ${errorJson.error.provider})`;
-          if (Number.isFinite(errorJson.error.output_chars)) errorMessage += ` (model output: ${errorJson.error.output_chars} chars)`;
-          if (Number.isFinite(errorJson.error.duration_ms)) errorMessage += ` (duration: ${errorJson.error.duration_ms} ms)`;
-          if (errorJson.error.model) errorMessage += ` (model: ${errorJson.error.model})`;
+          if (errorJson.error.type) {
+            safeErrorType = String(errorJson.error.type);
+            errorMessage += ` [${safeErrorType}]`;
+          }
+          if (errorJson.error.code) {
+            safeErrorCode = String(errorJson.error.code);
+            errorMessage += ` (code: ${safeErrorCode})`;
+          }
+          // Preserve the service request ID for cross-log troubleshooting; never persist response bodies.
+          if (errorJson.error.request_id) {
+            serviceRequestId = String(errorJson.error.request_id);
+            errorMessage += ` (local request: ${serviceRequestId})`;
+          }
+          if (errorJson.error.provider) {
+            safeProvider = String(errorJson.error.provider);
+            errorMessage += ` (provider: ${safeProvider})`;
+          }
+          if (Number.isFinite(errorJson.error.output_chars)) {
+            outputChars = Number(errorJson.error.output_chars);
+            errorMessage += ` (model output: ${outputChars} chars)`;
+          }
+          if (Number.isFinite(errorJson.error.duration_ms)) {
+            durationMs = Number(errorJson.error.duration_ms);
+            errorMessage += ` (duration: ${durationMs} ms)`;
+          }
+          if (errorJson.error.model) {
+            safeModel = String(errorJson.error.model);
+            errorMessage += ` (model: ${safeModel})`;
+          }
         } else if (errorJson.message) {
           errorMessage += ` - ${errorJson.message}`;
         } else {
-          errorMessage += ` - ${responseText.substring(0, 200)}`;
+          errorMessage += ` - ${response.statusText || 'Request failed'}`;
         }
       } catch {
-        errorMessage += ` - ${responseText.substring(0, 200)}`;
+        errorMessage += ` - ${response.statusText || 'Request failed'}`;
+      }
+      if (isLocalAgentEndpoint) {
+        logger.error('[LiteratureService] HTTP request failed', {
+          host,
+          status: response.status,
+          ...(serviceRequestId ? { serviceRequestId } : {}),
+          ...(safeErrorType ? { errorType: safeErrorType } : {}),
+          ...(safeErrorCode ? { errorCode: safeErrorCode } : {}),
+          ...(safeProvider ? { provider: safeProvider } : {}),
+          ...(safeModel ? { model: safeModel } : {}),
+          ...(outputChars !== undefined ? { outputChars } : {}),
+          ...(durationMs !== undefined ? { durationMs } : {}),
+        });
       }
 
       if (isLocalAgentEndpoint) {
@@ -214,8 +256,8 @@ async function callApi(
 
     if (!content) {
       logger.error(
-        '[' + (isLocalAgentEndpoint ? 'LocalAgent' : 'DeepSeek') + '] Invalid response structure:',
-        { endpoint, responsePreview: JSON.stringify(data).substring(0, 1000) },
+        '[' + (isLocalAgentEndpoint ? 'LiteratureService' : 'DeepSeek') + '] Invalid response structure',
+        { host, responseShape: 'missing-message-content' },
       );
       throw new Error(
         isLocalAgentEndpoint
@@ -230,20 +272,20 @@ async function callApi(
       const hint = isLocalAgentEndpoint
         ? '本机服务 180s 无响应；若服务终端有 local request ID 可对照日志定位卡在哪一段'
         : 'DeepSeek 长时间无响应，请稍后重试';
-      logger.error('[' + (isLocalAgentEndpoint ? 'LocalAgent' : 'DeepSeek') + '] Request timed out', { endpoint });
+      logger.error('[' + (isLocalAgentEndpoint ? 'LiteratureService' : 'DeepSeek') + '] Request timed out', { host });
       throw new Error(`${serviceLabel}请求超时（180s）：${hint}`);
     }
     if (error instanceof TypeError && error.message.includes('fetch')) {
       if (isLocalAgentEndpoint) {
-        logger.error('[LocalAgent] Local service connection failed', {
-          endpoint,
-          message: error.message,
+        logger.error('[LiteratureService] Local service connection failed', {
+          host,
+          errorType: error.name,
         });
         throw new Error(
           `Literature Service连接失败（${endpoint}）：${error.message}\n\n请确认本机服务已启动并监听该地址；当前为强制本机模式，不会回退到远程 API。`,
         );
       }
-      logger.error('[DeepSeek] Fetch error - possible network/CORS issue:', error);
+      logger.error('[DeepSeek] Fetch error - possible network/CORS issue:', { errorType: error.name });
       throw new Error(`网络请求失败: ${error.message}\n\n可能原因:\n1. 网络连接问题\n2. Firefox 扩展权限不足\n3. 被防火墙/代理拦截`);
     }
     throw error;

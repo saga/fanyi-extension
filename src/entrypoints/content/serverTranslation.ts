@@ -562,14 +562,14 @@ export async function translateBlocksViaServer(
       headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
       body: requestBody,
     });
-    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-request', status: 'completed', durationMs: Date.now() - requestStartedAt, details: { httpStatus: response.status } });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-request', status: 'completed', durationMs: Date.now() - requestStartedAt, details: { httpStatus: response.status, ...(response.headers?.get?.('X-Request-Id') ? { serviceRequestId: response.headers.get('X-Request-Id')! } : {}) } });
   } catch (error) {
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-request', status: 'failed', durationMs: Date.now() - requestStartedAt, details: { errorType: error instanceof Error ? error.name : 'unknown' } });
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { provider } });
     throw error;
   }
   if (!response.ok) {
-    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider } });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider, ...(response.headers?.get?.('X-Request-Id') ? { serviceRequestId: response.headers.get('X-Request-Id')! } : {}) } });
     const errorBody = await response.text().catch(() => '');
     logger.error('[ServerTranslation] PDF server request failed', { httpStatus: response.status, responseBytes: utf8ByteLength(errorBody) });
     let detail = errorBody.slice(0, 400);
@@ -713,7 +713,7 @@ export async function translateViaServer(
       headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
       body: requestBody,
     });
-    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-request', status: 'completed', durationMs: Date.now() - requestStartedAt, details: { httpStatus: response.status } });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-request', status: 'completed', durationMs: Date.now() - requestStartedAt, details: { httpStatus: response.status, ...(response.headers?.get?.('X-Request-Id') ? { serviceRequestId: response.headers.get('X-Request-Id')! } : {}) } });
   } catch (networkErr) {
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-request', status: 'failed', durationMs: Date.now() - requestStartedAt, details: { errorType: networkErr instanceof Error ? networkErr.name : 'unknown' } });
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { provider } });
@@ -729,7 +729,7 @@ export async function translateViaServer(
   }
 
   if (!response.ok) {
-    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider } });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider, ...(response.headers?.get?.('X-Request-Id') ? { serviceRequestId: response.headers.get('X-Request-Id')! } : {}) } });
     const errorBody = await response.text().catch(() => '');
     logger.error('[ServerTranslation] server request failed', { httpStatus: response.status, responseBytes: utf8ByteLength(errorBody) });
 

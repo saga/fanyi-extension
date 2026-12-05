@@ -461,6 +461,12 @@ export async function planDocumentBatches(
   return buildSegmentBatches(segments, budget);
 }
 
+function extractServiceRequestId(value: unknown): string | undefined {
+  const message = value instanceof Error ? value.message : typeof value === 'string' ? value : '';
+  const match = message.match(/(?:local request|request\s*id)\s*[:：]\s*([a-zA-Z0-9._:-]{1,80})/i);
+  return match?.[1];
+}
+
 export function useDocumentTranslation() {
   const state = ref<DocumentTranslateState>({
     translations: new Map(),
@@ -781,7 +787,8 @@ export function useDocumentTranslation() {
         return [];
       }
       if (!response?.success) {
-        void recordTranslationDiagnostic({ runId: clientRunId, surface: 'document', stage: 'provider-request', status: 'failed', durationMs: Date.now() - providerRequestStartedAt, details: { segmentCount: segments.length, errorType: 'provider-request-failed' } });
+        const serviceRequestId = extractServiceRequestId(response?.error);
+        void recordTranslationDiagnostic({ runId: clientRunId, surface: 'document', stage: 'provider-request', status: 'failed', durationMs: Date.now() - providerRequestStartedAt, details: { segmentCount: segments.length, errorType: 'provider-request-failed', ...(serviceRequestId ? { serviceRequestId } : {}) } });
         if (literaryMode) recordDiagnostic('translation-request', 'failed', '本批初译请求失败', {
           firstSegmentId: segments[0]?.id || '', segmentCount: segments.length,
           error: (response?.error || '翻译失败').slice(0, 240),
@@ -973,7 +980,8 @@ export function useDocumentTranslation() {
         });
       }
     } catch (error) {
-      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'document', stage: 'review-batch', status: 'failed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: expectedIds.length, errorType: error instanceof Error ? error.name : 'unknown' } });
+      const serviceRequestId = extractServiceRequestId(error);
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'document', stage: 'review-batch', status: 'failed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: expectedIds.length, errorType: error instanceof Error ? error.name : 'unknown', ...(serviceRequestId ? { serviceRequestId } : {}) } });
       if (isCurrentRun(runId)) {
         const message = error instanceof Error ? error.message : String(error);
         recordDiagnostic('review', 'failed', '文学审校失败，已保留初译', {
@@ -1052,7 +1060,8 @@ export function useDocumentTranslation() {
       void recordTranslationDiagnostic({ runId: reviewClientRunId, surface: 'document', stage: 'review-existing', status: 'completed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: candidates.length, reviewedCount: reviewed.translations.size, findingCount: reviewed.findings.length } });
     } catch (error) {
       if (isCurrentRun(runId)) {
-        void recordTranslationDiagnostic({ runId: reviewClientRunId, surface: 'document', stage: 'review-existing', status: 'failed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: candidates.length, errorType: error instanceof Error ? error.name : 'unknown' } });
+        const serviceRequestId = extractServiceRequestId(error);
+        void recordTranslationDiagnostic({ runId: reviewClientRunId, surface: 'document', stage: 'review-existing', status: 'failed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: candidates.length, errorType: error instanceof Error ? error.name : 'unknown', ...(serviceRequestId ? { serviceRequestId } : {}) } });
         state.value.error = '重新审校失败：' + (error instanceof Error ? error.message : String(error));
       }
     } finally {
@@ -1303,7 +1312,8 @@ export function useDocumentTranslation() {
             void recordTranslationDiagnostic({ runId: batchClientRunId, surface: 'document', stage: 'batch', status: ok ? 'completed' : 'warning', durationMs: Date.now() - batchStartedAt, details: { batchIndex: index, attempt: attempt + 1, segmentCount: batch.length, translatedCount: batch.filter((segment) => !!state.value.translations.get(segment.id)?.trim()).length } });
             if (ok) break;
           } catch (err) {
-            void recordTranslationDiagnostic({ runId: batchClientRunId, surface: 'document', stage: 'batch', status: attempt === retries ? 'failed' : 'warning', durationMs: Date.now() - batchStartedAt, details: { batchIndex: index, attempt: attempt + 1, segmentCount: batch.length, errorType: err instanceof Error ? err.name : 'unknown' } });
+            const serviceRequestId = extractServiceRequestId(err);
+            void recordTranslationDiagnostic({ runId: batchClientRunId, surface: 'document', stage: 'batch', status: attempt === retries ? 'failed' : 'warning', durationMs: Date.now() - batchStartedAt, details: { batchIndex: index, attempt: attempt + 1, segmentCount: batch.length, errorType: err instanceof Error ? err.name : 'unknown', ...(serviceRequestId ? { serviceRequestId } : {}) } });
             if (!isCurrentRun(runId)) return;
             if (literaryProfileEnabled) recordDiagnostic('translation-batch', attempt === retries ? 'failed' : 'warning',
               attempt === retries ? '翻译批次最终失败' : '翻译批次失败，准备重试',

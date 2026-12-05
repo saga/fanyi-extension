@@ -61,14 +61,14 @@ describe('translation diagnostics', () => {
     await recordTranslationDiagnostic({
       runId: 'run-safe', surface: 'web', stage: 'server-request', status: 'completed', durationMs: 25,
       details: {
-        provider: 'deepseek', model: 'deepseek-chat', route: 'server', cacheSource: 'model', translationMode: 'literary', httpStatus: 200, requestBytes: 512, inputBytes: 1024, outputBytes: 800, reservedMaxTokens: 2048, outputBlocks: 3, missingInResponseCount: 0, recoveredCount: 1, stillMissingCount: 0, batchIndex: 2, attempt: 1, sourceChars: 900, jsonParseFailed: false,
+        provider: 'deepseek', model: 'deepseek-chat', route: 'server', cacheSource: 'model', translationMode: 'literary', serviceRequestId: 'local-req-502', httpStatus: 200, requestBytes: 512, inputBytes: 1024, outputBytes: 800, reservedMaxTokens: 2048, outputBlocks: 3, missingInResponseCount: 0, recoveredCount: 1, stillMissingCount: 0, batchIndex: 2, attempt: 1, sourceChars: 900, jsonParseFailed: false,
         errorMessage: 'must not persist', arbitrary: 'private text', chunkId: 'could-contain-source',
         apiKey: 'secret',
       },
     });
     const events = await readTranslationDiagnostics();
     expect(events[0]?.details).toEqual({
-      provider: 'deepseek', model: 'deepseek-chat', route: 'server', cacheSource: 'model', translationMode: 'literary', httpStatus: 200, requestBytes: 512, inputBytes: 1024, outputBytes: 800, reservedMaxTokens: 2048, outputBlocks: 3, missingInResponseCount: 0, recoveredCount: 1, stillMissingCount: 0, batchIndex: 2, attempt: 1, sourceChars: 900, jsonParseFailed: false,
+      provider: 'deepseek', model: 'deepseek-chat', route: 'server', cacheSource: 'model', translationMode: 'literary', serviceRequestId: 'local-req-502', httpStatus: 200, requestBytes: 512, inputBytes: 1024, outputBytes: 800, reservedMaxTokens: 2048, outputBlocks: 3, missingInResponseCount: 0, recoveredCount: 1, stillMissingCount: 0, batchIndex: 2, attempt: 1, sourceChars: 900, jsonParseFailed: false,
     });
   });
 

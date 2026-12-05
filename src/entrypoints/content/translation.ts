@@ -236,7 +236,7 @@ export function createTranslationController(
           void domObserver;
         }
       } catch (error) {
-        logger.error('Translation failed:', error);
+        logger.error('Translation failed', { errorType: error instanceof Error ? error.name : 'unknown' });
         // Failure can happen before the normal cleanup point (for example, an empty page
         // or a failed server request). Do not leave a MutationObserver hiding future dialogs
         // or walker attributes that can contaminate the next extraction.

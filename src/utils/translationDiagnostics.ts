@@ -29,7 +29,7 @@ export function createTranslationRunId(): string {
 
 const SAFE_STRING_FIELDS = new Set([
   'sourceLang', 'targetLang', 'route', 'format', 'provider', 'model', 'qualityMode',
-  'errorType', 'outcome', 'statusLabel', 'cacheSource', 'translationMode', 'responseFormat',
+  'errorType', 'outcome', 'statusLabel', 'cacheSource', 'translationMode', 'responseFormat', 'serviceRequestId',
 ]);
 
 function safeDetails(input: Record<string, unknown> = {}): Record<string, string | number | boolean> {
