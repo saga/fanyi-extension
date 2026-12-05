@@ -85,7 +85,7 @@
           翻译 Agent
         </button>
         <button v-if="readerConfig?.documentUseLocalAgent && (doc.format === 'epub' || doc.format === 'pdf')" class="tab" :class="{ active: activeTab === 'model-comparison' }" @click="openModelComparison">
-          双模型对比
+          三模型初译对比
         </button>
         <button v-if="doc.format === 'epub' || doc.format === 'pdf'" class="tab" :class="{ active: activeTab === 'trajectory' }" @click="activeTab = 'trajectory'">
           Agent 轨迹
