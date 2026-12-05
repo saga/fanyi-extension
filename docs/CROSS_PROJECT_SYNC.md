@@ -42,17 +42,17 @@
 | service/wangxiaobo-prompt | `src/entrypoints/service/wangxiaobo-prompt.ts` | `lib/translate/service/wangxiaobo-prompt.ts` |
 | rules/ | `src/rules/` | `lib/translate/rules/` |
 | **文档解析** | `src/entrypoints/utils/document/` | `lib/translate/document/` |
-| 文档翻译责任边界 | Local Agent 模式下 EPUB/PDF 原始文件由本机服务解析、分段和持久化；扩展读取分页片段并负责阅读器 UI/范围选择/结果呈现。未启用 Local Agent 时仍可使用扩展解析器 | Worker 只接收结构化 segments，既不解析原始文件也不维护项目 |
+| 文档翻译责任边界 | Literature Service 模式下 EPUB/PDF 原始文件由本机服务解析、分段和持久化；扩展读取分页片段并负责阅读器 UI/范围选择/结果呈现。未启用 Literature Service 时仍可使用扩展解析器 | Worker 只接收结构化 segments，既不解析原始文件也不维护项目 |
 | 测试 | `src/__tests__/*.test.ts` | `tests/*.test.ts` |
 
 > **纯函数文档模块（2026-09-09 新增）**
 > `types.ts` / `detect.ts` / `batcher.ts` / `export.ts` / `parsers/{text,subtitle,html,json}.ts`
 > **完全一致，必须同步**（不碰 DOM；这 8 组纳入 `check-sync.ts`）。
 > 文件解析按运行模式区分：
-> - Local Agent 模式下 EPUB/PDF 原始二进制交给 `POST /api/documents/projects/import-file`，由 `vocal-saga/local-agent-service/src/documents/ingest.ts` 校验、解析、生成片段并保存到项目 SQLite。扩展分页读取 `/segments?limit=1000&offset=...` 用于阅读器显示，不再把整本书作为 JSON 发送。
-> - 未启用 Local Agent 的离线/轻量路径，扩展仍可用 PDF.js/JSZip 解析 PDF/EPUB/DOCX。
+> - Literature Service 模式下 EPUB/PDF 原始二进制交给 `POST /api/documents/projects/import-file`，由 `vocal-saga/literature-service/src/documents/ingest.ts` 校验、解析、生成片段并保存到项目 SQLite。扩展分页读取 `/segments?limit=1000&offset=...` 用于阅读器显示，不再把整本书作为 JSON 发送。
+> - 未启用 Literature Service 的离线/轻量路径，扩展仍可用 PDF.js/JSZip 解析 PDF/EPUB/DOCX。
 > - Cloudflare Worker 仍只接收结构化片段，不接收原始文件，也不承担项目级解析/持久化。
-> - 编排层因宿主不同而异：扩展为 Vue composable；Worker 为无状态 `translateDocument()`；Local Agent 是包含 SQLite、Run 生命周期、Context Graph 和 Reviewer 的项目 Agent。Local Agent 不加入 Worker 的字节级同步清单。
+> - 编排层因宿主不同而异：扩展为 Vue composable；Worker 为无状态 `translateDocument()`；Literature Service 是包含 SQLite、Run 生命周期、Context Graph 和 Reviewer 的项目 Agent。Literature Service 不加入 Worker 的字节级同步清单。
 
 ---
 
@@ -141,7 +141,7 @@
   - 判 `ja` 需 `kana >= 5`；判 `zh` 需 `kana === 0`（即假名是主证据，汉字不足为凭）。
   - `htmlLang` 仅作辅助证据，不单独定案。
   - **检测用途**：`detectLanguage` 只用于 PDF 阅读器在 `sourceLang=auto` 时提供源语言提示；日语检测不再改变任何 PromptStyle。
-- **接线**：网页翻译使用服务端 pipeline.ts；结构化文档先由扩展解析。非 Local Agent 的轻量文档路径可由 document/useDocumentTranslation.ts 管理扩展侧分批、进度、重试和导出，云端只用 lib/app.ts 的 /api/translate/document/segments 对单次请求做无状态翻译。只要 documentUseLocalAgent=true，阅读页的继续翻译/下一页/下几页/强制重译/失败重试与 Agent Workspace 必须统一使用 /api/documents/projects/:projectId/runs，由 local-agent-service 的 executeRun 执行，不能再进入 useDocumentTranslation.ts 的本地 Provider 循环。长文档项目、人物记忆、初译 context_delta、审校、恢复与全书审计只能由 local-agent-service 维护。解析出的网页风格经 TranslateChunkMessage.promptStyle 传到 background，handleTranslateChunk / handleTranslateChunkStream 用 message.promptStyle ?? config.promptStyle，同一值同时喂给缓存 key 与 service（确保缓存 key 与实际发送的 Prompt 使用同一文风）。
+- **接线**：网页翻译使用服务端 pipeline.ts；结构化文档先由扩展解析。非 Literature Service 的轻量文档路径可由 document/useDocumentTranslation.ts 管理扩展侧分批、进度、重试和导出，云端只用 lib/app.ts 的 /api/translate/document/segments 对单次请求做无状态翻译。只要 documentUseLocalAgent=true，阅读页的继续翻译/下一页/下几页/强制重译/失败重试与 Agent Workspace 必须统一使用 /api/documents/projects/:projectId/runs，由 literature-service 的 executeRun 执行，不能再进入 useDocumentTranslation.ts 的本地 Provider 循环。长文档项目、人物记忆、初译 context_delta、审校、恢复与全书审计只能由 literature-service 维护。解析出的网页风格经 TranslateChunkMessage.promptStyle 传到 background，handleTranslateChunk / handleTranslateChunkStream 用 message.promptStyle ?? config.promptStyle，同一值同时喂给缓存 key 与 service（确保缓存 key 与实际发送的 Prompt 使用同一文风）。
 - **check-sync: ✅ 完全一致**（2026-09-11 验证）
 - **测试**：两端各有 `languageDetector` 测试（各 36 用例，互为镜像）：服务端 `tests/languageDetector.test.ts`、扩展端 `src/__tests__/languageDetector.test.ts`。仅覆盖确定性语言识别行为。
 
@@ -608,29 +608,29 @@ prepareHtmlForServer 时在 clone 上把 `link[rel=stylesheet]` 替换为
 
 ### 统一 Run Pipeline 规则（2026-10-17）
 
-Local Agent 模式下，阅读页与 Agent Workspace 不是两个翻译执行方式，而是同一 project/run workflow 的两个操作界面：
+Literature Service 模式下，阅读页与 Agent Workspace 不是两个翻译执行方式，而是同一 project/run workflow 的两个操作界面：
 
 - 阅读页“继续翻译下一待译页”“翻译下一页/下三页”“强制重译当前页”“重试失败项”只将 segment ID 或 scope 传给 /api/documents/projects/:projectId/runs，后续轮询、自动保存、记忆同步与 Agent Workspace 共用相同 Run。
-- 扩展端不运行本地长任务的第二套 chunk/LLM/reviewer 循环；useDocumentTranslation.ts 的独立批次逻辑只用于明确的非 Local Agent 路径。
-- 初译 translations + context_delta、来源证据验证、来源顺序 wave、候选记忆合并、质量审计和恢复边界仅由 vocal-saga/local-agent-service 实现。扩展可编辑和确认候选，但不得复制服务端合并算法。
-- 服务端 SQLite 是 Local Agent 项目人物/上下文记忆的唯一事实来源。普通 Prompt 更新与 Run 请求不得重发客户端缓存记忆；只有项目初始化或显式人工编辑才写入 /literary-memory。Run 完成后阅读页重新读取当前服务端记忆 revision。
+- 扩展端不运行本地长任务的第二套 chunk/LLM/reviewer 循环；useDocumentTranslation.ts 的独立批次逻辑只用于明确的非 Literature Service 路径。
+- 初译 translations + context_delta、来源证据验证、来源顺序 wave、候选记忆合并、质量审计和恢复边界仅由 vocal-saga/literature-service 实现。扩展可编辑和确认候选，但不得复制服务端合并算法。
+- 服务端 SQLite 是 Literature Service 项目人物/上下文记忆的唯一事实来源。普通 Prompt 更新与 Run 请求不得重发客户端缓存记忆；只有项目初始化或显式人工编辑才写入 /literary-memory。Run 完成后阅读页重新读取当前服务端记忆 revision。
 
 本节记录的是**接口和业务语义同步**，不是要求把服务端代码复制到扩展仓库。Web page translation 与 project-based EPUB/PDF Agent 是两条不同路径，不能用一个“并行度”或一组缓存配置概括。
 
 ### 执行边界
 
-- fanyi-extension/src/entrypoints/utils/document/ 保留格式识别、导出、阅读器展示类型和非 Local Agent 模式的客户端解析能力；Local Agent 模式下，EPUB/PDF 原始文件上传、解析、分段、来源版本和持久化归 vocal-saga/local-agent-service。扩展不得把整本解析后的片段通过 JSON 上传，只读取分页片段用于阅读器渲染。src/entrypoints/document/useDocumentTranslation.ts 保留给非 Local Agent/轻量服务模式；Local Agent 模式下 App.vue 阅读器翻译动作都必须委托 runWorkspaceTranslation。
-- `vocal-saga/local-agent-service/src/documents/translationAgent.ts` 是 project-based Agent 的服务端编排入口，拥有批次调度、Session scope、候选译文/审校 finding 的持久化、运行状态与事件。它是本机 Express 服务的一部分，不部署在 Cloudflare Worker 上，也不应被加入纯网页翻译模块的字节级同步清单。
-- `fanyi-extension` 的 `DocumentAgentWorkspace.vue` / `documentWorkspaceClient.ts` 通过 `/api/documents/projects/...` 使用该服务端 workflow。修改路由、JSON 字段或事件名时，客户端消费逻辑和 `local-agent-service` 的路由/测试必须一起更新。
+- fanyi-extension/src/entrypoints/utils/document/ 保留格式识别、导出、阅读器展示类型和非 Literature Service 模式的客户端解析能力；Literature Service 模式下，EPUB/PDF 原始文件上传、解析、分段、来源版本和持久化归 vocal-saga/literature-service。扩展不得把整本解析后的片段通过 JSON 上传，只读取分页片段用于阅读器渲染。src/entrypoints/document/useDocumentTranslation.ts 保留给非 Literature Service/轻量服务模式；Literature Service 模式下 App.vue 阅读器翻译动作都必须委托 runWorkspaceTranslation。
+- `vocal-saga/literature-service/src/documents/translationAgent.ts` 是 project-based Agent 的服务端编排入口，拥有批次调度、Session scope、候选译文/审校 finding 的持久化、运行状态与事件。它是本机 Express 服务的一部分，不部署在 Cloudflare Worker 上，也不应被加入纯网页翻译模块的字节级同步清单。
+- `fanyi-extension` 的 `DocumentAgentWorkspace.vue` / `documentWorkspaceClient.ts` 通过 `/api/documents/projects/...` 使用该服务端 workflow。修改路由、JSON 字段或事件名时，客户端消费逻辑和 `literature-service` 的路由/测试必须一起更新。
 
 ### 请求体、原始文件与服务端 reader-session 契约（2026-10-31）
 
 这些限制服务于不同路径，不应拿 JSON 上限来限制整本书：
 
-- 普通 Local Agent JSON API 的请求体上限由 `MAX_BODY_BYTES` 控制；`/api/documents` JSON 请求体上限由 `MAX_DOCUMENT_BODY_BYTES` 控制。这些是接口防护，不是 EPUB/PDF 整书传输机制。
-- Local Agent 模式下 EPUB/PDF 使用 `POST /api/documents/projects/import-file` 上传原始二进制；默认文件上限 **512 MiB**，由 `LOCAL_AGENT_MAX_DOCUMENT_SOURCE_MB` 调整。展开/提取文本默认上限 **1024 MiB**，由 `LOCAL_AGENT_MAX_DOCUMENT_EXPANDED_MB` 调整；PDF 文本提取默认超时 **180 秒**，由 `LOCAL_AGENT_PDF_TIMEOUT_MS` 调整。服务仍保留资源与解压炸弹防护。
+- 普通 Literature Service JSON API 的请求体上限由 `MAX_BODY_BYTES` 控制；`/api/documents` JSON 请求体上限由 `MAX_DOCUMENT_BODY_BYTES` 控制。这些是接口防护，不是 EPUB/PDF 整书传输机制。
+- Literature Service 模式下 EPUB/PDF 使用 `POST /api/documents/projects/import-file` 上传原始二进制；默认文件上限 **512 MiB**，由 `LOCAL_AGENT_MAX_DOCUMENT_SOURCE_MB` 调整。展开/提取文本默认上限 **1024 MiB**，由 `LOCAL_AGENT_MAX_DOCUMENT_EXPANDED_MB` 调整；PDF 文本提取默认超时 **180 秒**，由 `LOCAL_AGENT_PDF_TIMEOUT_MS` 调整。服务仍保留资源与解压炸弹防护。
 - 项目 SQLite 保存来源文件及片段。通用 `document_sessions` 仅保存 `projectId`、阅读位置、语言/视图等轻量元数据，不再复制全文、全部译文或 LiteraryMemory。恢复时从项目 API 分页加载原文、已采纳译文和文学记忆。
-- Local Agent 模式不再从扩展阅读快照迁移译文或 LiteraryMemory；新建项目只初始化所选 Prompt。历史 `/translations/import` API 仅保留服务端兼容，不由阅读器自动调用。
+- Literature Service 模式不再从扩展阅读快照迁移译文或 LiteraryMemory；新建项目只初始化所选 Prompt。历史 `/translations/import` API 仅保留服务端兼容，不由阅读器自动调用。
 ### 当前调度与状态契约
 
 1. 默认配置上限为 4 个翻译 worker + 2 个 Reviewer worker；四槽位且启用审校时，实际预算为 2 个翻译 + 2 个 Reviewer；关闭审校时翻译可占用最多 4 个槽位。两项上限按 `LOCAL_AGENT_POOL_SIZE` 收敛。由于每批使用独立 Session，初始化开销必须纳入真实压测；CI 不测量实际耗时。
@@ -642,15 +642,15 @@ Local Agent 模式下，阅读页与 Agent Workspace 不是两个翻译执行方
 7. CI 仅验证类型、调度/状态回归和接口契约，不调用真实模型，不证明线上耗时或翻译质量。性能结论必须标为估算，除非使用至少 60 段、重复 3 次的实时模型实验，并将跨模式差异与同模式重复噪声比较。
 
 关键实现与测试：
-- 服务端：`local-agent-service/src/documents/translationAgent.ts`、`projectStore.ts`、`projectRoutes.ts`。
-- 服务端回归：`local-agent-service/tests/document-agent-prompt.test.mjs`、`document-project.test.mjs`。
+- 服务端：`literature-service/src/documents/translationAgent.ts`、`projectStore.ts`、`projectRoutes.ts`。
+- 服务端回归：`literature-service/tests/document-agent-prompt.test.mjs`、`document-project.test.mjs`。
 - 扩展消费端：`src/entrypoints/document/documentWorkspaceClient.ts`、`DocumentAgentWorkspace.vue`。
 - 并行实验和实测边界：`fanyi-extension/并行翻译验证报告.md`。
 
 ---
 ### PDF/EPUB 结构化翻译（2026-10）
 
-- 未启用 Local Agent 的轻量/离线路径仍可使用扩展 PDF.js/JSZip 解析，并使用其兼容翻译流程。启用 Local Agent 后，EPUB/PDF 原始文件解析、分段、来源修订与原文件持久化由 `local-agent-service` 执行，扩展不得先解析整本书再通过 JSON 重传；阅读页和 Agent Workspace 共用项目/Run API，项目级跨章节记忆、Run 调度与审校全部归 `local-agent-service`。
+- 未启用 Literature Service 的轻量/离线路径仍可使用扩展 PDF.js/JSZip 解析，并使用其兼容翻译流程。启用 Literature Service 后，EPUB/PDF 原始文件解析、分段、来源修订与原文件持久化由 `literature-service` 执行，扩展不得先解析整本书再通过 JSON 重传；阅读页和 Agent Workspace 共用项目/Run API，项目级跨章节记忆、Run 调度与审校全部归 `literature-service`。
 - 片段的 `id`、`kind`、`level`、`marker`、`page`、`contextPath` 在客户端和服务端保持一致。章节路径、列表标记及页码作为只读元数据使用，不进入译文正文。
 - 只有所有预期 ID 都有非空译文时 `complete` 才为 true。服务端会重试一次缺失片段；仍缺失时返回 `missingSegmentIds`，扩展保留已完成结果并允许只重试缺失片段。
 - 当前 PDF parser 会告警扫描件/低文本页；本次没有接入 OCR 引擎，不能把无文本层的页面报告成已识别。
@@ -658,7 +658,7 @@ Local Agent 模式下，阅读页与 Agent Workspace 不是两个翻译执行方
 
 ## 八、文学译名一致性与全书质量审计（2026-10-19）
 
-这轮改动属于 **Local Agent 文档项目工作流**，不是 Cloudflare Worker 与扩展共享的网页翻译代码；不得把这些文件加入 check-sync.ts 的逐字节同步清单。
+这轮改动属于 **Literature Service 文档项目工作流**，不是 Cloudflare Worker 与扩展共享的网页翻译代码；不得把这些文件加入 check-sync.ts 的逐字节同步清单。
 
 ### 服务端事实来源与保护规则
 
@@ -686,44 +686,44 @@ Local Agent 模式下，阅读页与 Agent Workspace 不是两个翻译执行方
 服务端唯一协作规范为 [vocal-saga/docs/LOCAL_AGENT_EXTENSION_QUALITY_CONTRACT.md](https://github.com/devweekly/vocal-saga/blob/main/docs/LOCAL_AGENT_EXTENSION_QUALITY_CONTRACT.md)。修改 finding type、报告字段、Run 状态或返工 API 时，必须同步检查该文档、服务端实现/测试和 DocumentAgentWorkspace.vue 的消费逻辑；不要在扩展端复制质量扫描或返工规划算法。
 
 关键实现：
-- 服务端：local-agent-service/src/documents/translationBrief.ts、translationAgent.ts、qualityAudit.ts、projectRoutes.ts、scripts/diagnose-vocal-translation.mjs
-- 服务端测试：local-agent-service/tests/translation-brief.test.mjs、quality-audit.test.mjs、document-agent-prompt.test.mjs
+- 服务端：literature-service/src/documents/translationBrief.ts、translationAgent.ts、qualityAudit.ts、projectRoutes.ts、scripts/diagnose-vocal-translation.mjs
+- 服务端测试：literature-service/tests/translation-brief.test.mjs、quality-audit.test.mjs、document-agent-prompt.test.mjs
 - 扩展端：src/entrypoints/document/DocumentAgentWorkspace.vue、src/entrypoints/document/documentWorkspaceClient.ts
 
 > CI 合成测试不调用真实本地模型。不要把“代码已合并”表述为“Yabu 在整本真实小说中已全部验证为统一译名”；还需要用具体项目/Run 执行上述只读诊断与实际模型复跑。
 
 
-## Local Agent Context Graph ownership (2026-10-19)
+## Literature Service Context Graph ownership (2026-10-19)
 
-- Full-book Context Graph, source evidence, chapter summaries and graph analysis stay in vocal-saga/local-agent-service SQLite. They are not mirrored into extension LiteraryMemory and must not be serialized through its small-memory persistence endpoint.
+- Full-book Context Graph, source evidence, chapter summaries and graph analysis stay in vocal-saga/literature-service SQLite. They are not mirrored into extension LiteraryMemory and must not be serialized through its small-memory persistence endpoint.
 - The extension reads GET /api/documents/projects/:projectId/context-graph/status for progress, counts and the small style projection. The full graph GET endpoint is not used for routine UI polling.
-- On the normal Local Agent literary path, the extension submits a project Run. local-agent-service validates source revision, analysis version and language direction, starts or waits for preprocessing, and only then changes the translation Run to running. The extension must not start a second preprocessing gate before submitting the Run.
+- On the normal Literature Service literary path, the extension submits a project Run. literature-service validates source revision, analysis version and language direction, starts or waits for preprocessing, and only then changes the translation Run to running. The extension must not start a second preprocessing gate before submitting the Run.
 - Manual re-analysis remains an explicit UI action that invokes the service API. If the service is unavailable, surface that failure; do not present extension-side graph state as authoritative.
 - The 120 KiB LiteraryMemory guard applies only to compact, editable memory DTOs, not full-book Context Graph analysis or evidence.
 
 
 ## 九、小说 Context Graph 的责任边界（2026-10-19）
 
-- Local Agent 的 SQLite 是全书 Context Graph、人物/关系候选、章节摘要、原文证据与分析 Run 的唯一事实来源。不要将这些数据批量复制到扩展 LiteraryMemory，也不因 120 KiB 的客户端记忆 DTO 守卫而压缩或截断服务端分析数据。
+- Literature Service 的 SQLite 是全书 Context Graph、人物/关系候选、章节摘要、原文证据与分析 Run 的唯一事实来源。不要将这些数据批量复制到扩展 LiteraryMemory，也不因 120 KiB 的客户端记忆 DTO 守卫而压缩或截断服务端分析数据。
 - 扩展的状态展示只调用 GET /api/documents/projects/:projectId/context-graph/status，读取来源版本、运行阶段、计数和必要的文风摘要；不得在常规轮询中下载完整 nodes、edges、evidence 或章节摘要。
-- Context Graph 状态读取必须是只读操作；打开/恢复文档和轮询不得隐式启动全书分析。扩展可在用户明确发起的一次文学翻译动作中，为从未分析的原文版本启动首次预处理，也提供明确的手动重新分析操作。扩展 readiness 只用于基于最新服务端快照保守禁用 UI 操作；local-agent-service 仍是最终准入权威，必须校验 project/source revision/分析版本/语言方向，拒绝过期或不匹配的 Run。扩展不得复制 Context Graph 证据、实体合并或记忆写入逻辑。
-- 打开人物/预处理 Tab、恢复会话或同步项目时，只读取 `/context-graph/status` 投影，不启动全书分析。正常翻译按钮与快捷操作不得根据客户端 readiness 禁用；扩展只提交 Run，由服务端负责预处理、来源/分析版本/语言校验以及失败事件。只有用户明确选择“重新分析全书”时，扩展才调用分析 API。服务不可用时明确报告 API 失败；远程 fallback 不得伪装成已写入 Local Agent 项目的规范分析结果。
+- Context Graph 状态读取必须是只读操作；打开/恢复文档和轮询不得隐式启动全书分析。扩展可在用户明确发起的一次文学翻译动作中，为从未分析的原文版本启动首次预处理，也提供明确的手动重新分析操作。扩展 readiness 只用于基于最新服务端快照保守禁用 UI 操作；literature-service 仍是最终准入权威，必须校验 project/source revision/分析版本/语言方向，拒绝过期或不匹配的 Run。扩展不得复制 Context Graph 证据、实体合并或记忆写入逻辑。
+- 打开人物/预处理 Tab、恢复会话或同步项目时，只读取 `/context-graph/status` 投影，不启动全书分析。正常翻译按钮与快捷操作不得根据客户端 readiness 禁用；扩展只提交 Run，由服务端负责预处理、来源/分析版本/语言校验以及失败事件。只有用户明确选择“重新分析全书”时，扩展才调用分析 API。服务不可用时明确报告 API 失败；远程 fallback 不得伪装成已写入 Literature Service 项目的规范分析结果。
 - 扩展内的 Context Graph 状态快照由 `useContextGraph` 独占维护；切换文档时递增请求代次，迟到的旧项目响应不得覆盖新项目状态。workspace 初始化失败属于页面连接错误，不得伪造成服务端 `failed` Run。Agent 轨迹与失败详情由 `useAgentTrajectory` 管理，切换文档时统一清空项目级事件、Context Graph Run 和失败详情缓存，并忽略已失效的详情请求。
 - 测试验收应关注实际译文与 reviewer findings、漏译率、专名/关系/角色声音一致性和定点返工闭环。API 状态 DTO 大小只是界面传输设计，不是整本书分析的数据质量指标。
 
-## Local Agent 原始文件导入与恢复边界（2026-10-20）
+## Literature Service 原始文件导入与恢复边界（2026-10-20）
 
-- Local Agent 模式的 EPUB/PDF 只将原始文件字节传给 `POST /api/documents/projects/import-file`。项目创建、发现、来源变化和 Agent Workspace 不得回退到整本 segments JSON。
+- Literature Service 模式的 EPUB/PDF 只将原始文件字节传给 `POST /api/documents/projects/import-file`。项目创建、发现、来源变化和 Agent Workspace 不得回退到整本 segments JSON。
 - 服务端应复用字节相同的原文件；同名但字节不同则要求用户显式“更新来源”或“另建项目”。不能因解析器版本不同而自动套用旧译文。
 - Reader checkpoint 是项目引用和轻量 UI 状态。原文、译文、文学记忆、Prompt、Run 和审校结果均由项目 SQLite 管理；旧全量快照只维持迁移兼容。
 - LiteraryMemory 是有界编辑 DTO；Context Graph、全书证据与章节摘要保留在项目 SQLite，大小限制不能反过来限制全书分析数据。
-- `extractGlossaryLocal`、PDF.js 和 JSZip 仍作为非 Local Agent 模式的客户端能力；Local Agent 文学 EPUB/PDF 路径依赖服务端项目记忆，不重复运行扩展端 heuristic glossary。
+- `extractGlossaryLocal`、PDF.js 和 JSZip 仍作为非 Literature Service 模式的客户端能力；Literature Service 文学 EPUB/PDF 路径依赖服务端项目记忆，不重复运行扩展端 heuristic glossary。
 
-## Local Agent 文档数据唯一持久化规则（2026-10-31）
+## Literature Service 文档数据唯一持久化规则（2026-10-31）
 
-Local Agent 模式下，两个仓库统一遵循 **Server-only persistence**：
+Literature Service 模式下，两个仓库统一遵循 **Server-only persistence**：
 
-- `local-agent-service` 的项目 SQLite 是原始文件/来源版本、解析片段、译文、人工修订、Prompt revisions、Context Graph、LiteraryMemory revisions、Runs、审校结果和事件的唯一持久化位置。
+- `literature-service` 的项目 SQLite 是原始文件/来源版本、解析片段、译文、人工修订、Prompt revisions、Context Graph、LiteraryMemory revisions、Runs、审校结果和事件的唯一持久化位置。
 - `fanyi-extension` 只保留当前页面运行时 UI 投影。Vue 响应式对象可以暂存文学记忆和译文以便展示/编辑，但不得写入 IndexedDB、localStorage 或扩展 storage。
 - 文学记忆编辑必须直接调用项目 API；服务端成功提交后才更新为已保存状态。不得先执行 `persistSession()` 再同步 Server。
 - Reader session 位于服务端，只保存 `projectId`、阅读位置、语言、视图和 Tab 等轻量元数据；不能复制正文、译文、LiteraryMemory 或 Context Graph。
@@ -735,19 +735,19 @@ Local Agent 模式下，两个仓库统一遵循 **Server-only persistence**：
 - [fanyi-extension ADR-002](ADR-002-server-authoritative-document-state.md)
 - [vocal-saga ADR-0003](https://github.com/saga/vocal-saga/blob/main/docs/adr/0003-server-authoritative-project-state.md)
 
-回归测试必须验证：Local Agent 模式不读写扩展 IndexedDB；文学记忆编辑只提交 Server；Server 失败不会产生本地持久化副本；清空浏览器 IndexedDB 后仍能恢复完整项目。
+回归测试必须验证：Literature Service 模式不读写扩展 IndexedDB；文学记忆编辑只提交 Server；Server 失败不会产生本地持久化副本；清空浏览器 IndexedDB 后仍能恢复完整项目。
 
 
 ## 普通网页 PDF 翻译与 D1 页面缓存（2026-11-20）
 
-这里的 PDF.js viewer / arXiv 论文翻译属于普通网页翻译，不属于 Local Agent 的 EPUB/PDF 小说项目流程。
+这里的 PDF.js viewer / arXiv 论文翻译属于普通网页翻译，不属于 Literature Service 的 EPUB/PDF 小说项目流程。
 
 - 普通网页 PDF.js viewer 在 TranslationController.start() 中提前分流，不进入常规 handleFullTranslation()。因此必须显式处理远程服务器路由，不能假定普通网页的 /fanyi/page 路由会自动覆盖 PDF。
 - 当 useServerTranslation=true 且 useLocalAgent=false 时，PDF.js viewer 与独立 arXiv 阅读器将浏览器已提取的 TextBlock[] 包装为带 data-fanyi-block-id 的轻量 HTML，并提交到 POST /fanyi/page。请求 URL 使用公开 PDF 原始 URL（去掉 page fragment），并附带 block fingerprint、源/目标语言、Provider、PromptStyle 与 quality mode。
 - Vocal Saga 的 /fanyi/page 负责按 URL/语言/翻译配置读取 D1 候选记录；未命中时翻译并通过 savePageTranslation() 写入 translations 表。该记录与普通网页翻译共用首页列表和详情页，因此可以在 s.sunxiunan.com 的翻译记录中看到。
 - 不上传 PDF 二进制。PDF.js textLayer 已提取文本后，客户端只发送文本块和原始来源 URL。浏览器内置 viewer 的 chrome-extension:// / resource:// 地址不能作为缓存主键，必须从 file/src/url/source/pdf 参数或可信 HTTP(S) referrer 解析原始 PDF URL；无法得到公开 HTTP(S) URL 时，远程缓存路径应明确失败，而不是保存含糊记录。
 - 服务端返回 X-Translate-Warning 表示译文已返回但 D1 写入失败。PDF 阅读器必须显示该警告，不得把“拿到译文”误报成“已缓存”。
-- 若用户选择直接 Provider，或启用 Local Agent，PDF.js 继续沿用对应的原有执行路径，不会写入 Vocal Saga 的网页翻译记录。Local Agent 小说文档依旧由 local-agent-service 项目 SQLite 管理，不能混入 /fanyi/page。
+- 若用户选择直接 Provider，或启用 Literature Service，PDF.js 继续沿用对应的原有执行路径，不会写入 Vocal Saga 的网页翻译记录。Literature Service 小说文档依旧由 literature-service 项目 SQLite 管理，不能混入 /fanyi/page。
 
 回归测试覆盖 PDF viewer URL 解包、合成页面请求、PDF fragment 归一化、block 映射、非法本地 URL 拒绝，以及 D1 写入失败警告。
 ## 原文存档 only-save 接口（2026-11-29）

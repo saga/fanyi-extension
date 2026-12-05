@@ -17,7 +17,7 @@
     </header>
 
     <section v-if="!useLocalAgent" class="agent-notice">
-      <strong>需要先启用本机 Agent</strong>
+      <strong>需要先启用 Literature Service</strong>
       <p>在“设置与记忆”里启用 Workbuddy 或 OpenCode 后即可开始。</p>
     </section>
 
@@ -743,7 +743,7 @@ async function recreateMissingProject() {
 }
 
 async function createProject(forceNew = false, explicitRebuild = false) {
-  if (!props.useLocalAgent) { error.value = '请先启用本机 Agent。'; return; }
+  if (!props.useLocalAgent) { error.value = '请先启用 Literature Service。'; return; }
   if (!props.segments.length) return;
   const initialGeneration = workspaceSourceGeneration;
   const isCurrent = () => isCurrentWorkspaceGeneration(initialGeneration);
@@ -870,7 +870,7 @@ async function loadExistingProject() {
     if (isLocalAgentBook && props.sourceFile && mappedResult?.project &&
         !mapping.sourceChanged &&
         (!mapping.sourceFingerprint || mapping.sourceFingerprint === mappedResult.project.sourceFingerprint)) {
-      // A previous Local Agent import already established the exact source mapping. Reuse it
+      // A previous Literature Service import already established the exact source mapping. Reuse it
       // without uploading or parsing the same large binary again.
       projectId = mapping.projectId!;
       result = mappedResult;
@@ -878,7 +878,7 @@ async function loadExistingProject() {
         await rememberWorkspaceProject(input, projectId, mappedResult.project.sourceFingerprint);
       }
     } else if (isLocalAgentBook && props.sourceFile) {
-      // The Local Agent owns raw EPUB/PDF parsing and source identity. Never send the parsed
+      // The Literature Service owns raw EPUB/PDF parsing and source identity. Never send the parsed
       // whole-book segment array to /projects/resolve from this UI.
       const imported = await importDocumentFileViaLocalAgent(
         props.localAgentUrl, props.localAgentToken, props.sourceFile,
@@ -974,7 +974,7 @@ async function loadExistingProject() {
       error.value = '文学项目已找到，但读取部分服务端状态失败：' + detail + '。项目关联已保留，可点击“刷新状态”或重试。';
     } else {
       // Network/authentication errors are not equivalent to "not found"; never auto-create on them.
-      restorationError.value = '读取本机文学项目失败：' + detail + '。系统不会自动新建重复项目，请检查本机 Agent 服务后重试。';
+      restorationError.value = '读取本机文学项目失败：' + detail + '。系统不会自动新建重复项目，请检查Literature Service后重试。';
     }
   } finally {
     if (isCurrent()) restoringProject.value = false;
@@ -1371,7 +1371,7 @@ function schedulePoll(runId: string) {
         if (!isCurrentWorkspaceGeneration(generation) || project.value?.projectId !== projectId) return;
         await refreshQualityAudit();
         if (!isCurrentWorkspaceGeneration(generation) || project.value?.projectId !== projectId) return;
-        // Local Agent may start a bounded automatic quality-repair Run after the parent Run finishes.
+        // Literature Service may start a bounded automatic quality-repair Run after the parent Run finishes.
         // Follow that child so its progress/results remain visible; the service already auto-accepts it.
         const automaticChild = runs.value.find((run: any) =>
           run.parentRunId === runId && run.scope?.automation?.kind === 'quality-audit-repair');
@@ -1384,7 +1384,7 @@ function schedulePoll(runId: string) {
           if (isRunning.value) schedulePoll(automaticChild.runId);
           return;
         }
-        // Compatibility/recovery only: current Local Agent runs auto-accept inside the server worker.
+        // Compatibility/recovery only: current Literature Service runs auto-accept inside the server worker.
         await autoAcceptReadyCandidates();
       }
     } catch (e) {

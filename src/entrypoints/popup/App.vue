@@ -79,7 +79,7 @@
 
           <div v-if="config.useLocalAgent" class="server-group local-agent-group">
             <div class="select-item">
-              <label>本机 Agent</label>
+              <label>Literature Service 运行时</label>
               <select v-model="config.localAgentProvider" @change="saveConfig">
                 <option value="workbuddy">Workbuddy / CodeBuddy SDK</option>
                 <option value="opencode">OpenCode CLI</option>

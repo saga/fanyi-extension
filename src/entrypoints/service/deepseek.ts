@@ -139,7 +139,7 @@ async function callApi(
   endpoint = DEFAULT_API_URL,
 ): Promise<string> {
   const isLocalAgentEndpoint = endpoint !== DEFAULT_API_URL;
-  const serviceLabel = isLocalAgentEndpoint ? '本机 Agent 服务' : 'DeepSeek API';
+  const serviceLabel = isLocalAgentEndpoint ? 'Literature Service' : 'DeepSeek API';
   try {
     logger.debug(
       '[' + (isLocalAgentEndpoint ? 'LocalAgent' : 'DeepSeek') + '] request start',
@@ -219,7 +219,7 @@ async function callApi(
       );
       throw new Error(
         isLocalAgentEndpoint
-          ? '本机 Agent 服务返回了无效响应：缺少 choices[0].message.content'
+          ? 'Literature Service返回了无效响应：缺少 choices[0].message.content'
           : 'DeepSeek 返回了无效响应: 缺少 choices[0].message.content',
       );
     }
@@ -240,7 +240,7 @@ async function callApi(
           message: error.message,
         });
         throw new Error(
-          `本机 Agent 服务连接失败（${endpoint}）：${error.message}\n\n请确认本机服务已启动并监听该地址；当前为强制本机模式，不会回退到远程 API。`,
+          `Literature Service连接失败（${endpoint}）：${error.message}\n\n请确认本机服务已启动并监听该地址；当前为强制本机模式，不会回退到远程 API。`,
         );
       }
       logger.error('[DeepSeek] Fetch error - possible network/CORS issue:', error);
@@ -349,7 +349,7 @@ export class DeepSeekTranslationService implements TranslationService {
     glossary?: Glossary,
     context?: string,
   ): AsyncGenerator<string, string, unknown> {
-    // 本机 Agent 服务暂不流式输出，生成完整 chunk 后作为最后一个 partial 返回。
+    // Literature Service暂不流式输出，生成完整 chunk 后作为最后一个 partial 返回。
     if (this.endpoint !== DEFAULT_API_URL) {
       const finalContent = await this.translate(jsonContent, sourceLang, targetLang, glossary, context);
       yield finalContent;

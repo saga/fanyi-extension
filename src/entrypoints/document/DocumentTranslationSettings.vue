@@ -47,12 +47,12 @@
 
     <label class="switch-line">
       <input v-model="config.documentUseLocalAgent" type="checkbox" @change="onLocalAgentToggle" />
-      <span>使用本机 Agent 翻译</span>
+      <span>使用 Literature Service 翻译</span>
     </label>
 
     <div v-if="config.documentUseLocalAgent" class="settings-subpanel agent-summary">
       <label class="setting-field">
-        <span>本机 Agent</span>
+        <span>Literature Service</span>
         <select v-model="config.documentLocalAgentProvider" @change="saveConfig('documentLocalAgentProvider')">
           <option value="workbuddy">Workbuddy / CodeBuddy SDK</option>
           <option value="opencode">OpenCode CLI</option>
@@ -189,14 +189,14 @@
                 <pre v-if="builtInTaskPrompts[task.key]">{{ builtInTaskPrompts[task.key] }}</pre>
                 <p v-else-if="promptPreviewLoading" class="muted small">正在读取…</p>
                 <p v-else-if="promptPreviewError" class="muted small">{{ promptPreviewError }}</p>
-                <p v-else class="muted small">连接本机 Agent 后可读取。</p>
+                <p v-else class="muted small">连接Literature Service 后可读取。</p>
               </details>
               <details v-if="task.key !== 'translation'" class="built-in-prompt-preview">
                 <summary>内置 User Prompt（只读）</summary>
                 <pre v-if="builtInTaskUserPrompts[task.key]">{{ builtInTaskUserPrompts[task.key] }}</pre>
                 <p v-else-if="promptPreviewLoading" class="muted small">正在读取…</p>
                 <p v-else-if="promptPreviewError" class="muted small">{{ promptPreviewError }}</p>
-                <p v-else class="muted small">连接本机 Agent 后可读取。</p>
+                <p v-else class="muted small">连接Literature Service 后可读取。</p>
               </details>
             </article>
           </details>

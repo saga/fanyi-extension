@@ -1,5 +1,5 @@
 /**
- * 检测 Vocal Saga 本机 Agent 服务是否真正启动。
+ * 检测 Vocal Saga Literature Service是否真正启动。
  *
  * 使用无须 Token 的 /health，而不是 /v1/models：
  * - /health 只返回服务存活信息，不会因用户配置了 LOCAL_AGENT_TOKEN 而误判为离线；

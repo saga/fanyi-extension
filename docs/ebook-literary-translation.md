@@ -2,7 +2,7 @@
 
 ## 执行边界
 
-EPUB/PDF 的正式文学翻译以本机 Local Agent 的 Project Workspace 为唯一执行入口。阅读器负责解析文件、展示正文和选择当前任务范围；启用 Local Agent 后，开始翻译、继续翻译、重试和强制重译都通过项目 Run API 交给服务端执行。阅读器不再维护另一套章节文学分析、跨章记忆合并和模型调用流程。
+EPUB/PDF 的正式文学翻译以本机 Literature Service 的 Project Workspace 为唯一执行入口。阅读器负责解析文件、展示正文和选择当前任务范围；启用 Literature Service 后，开始翻译、继续翻译、重试和强制重译都通过项目 Run API 交给服务端执行。阅读器不再维护另一套章节文学分析、跨章记忆合并和模型调用流程。
 
 网页翻译和单次结构化片段翻译仍是独立的轻量路径。它们可以使用文学 Prompt，但不具备全书预处理、项目记忆、Run 恢复和整书质量审计能力。
 
@@ -40,7 +40,7 @@ Reviewer 不是重新直译一遍。它要检查原文细节、否定、视角�
 
 ## 持久化
 
-Local Agent 项目的原始文件、来源版本、片段、已采纳译文、人工修订、候选结果、LiteraryMemory、Context Graph、Prompt revision、Runs、审校记录和事件全部由本机服务 SQLite 持久化。
+Literature Service 项目的原始文件、来源版本、片段、已采纳译文、人工修订、候选结果、LiteraryMemory、Context Graph、Prompt revision、Runs、审校记录和事件全部由本机服务 SQLite 持久化。
 
 阅读器只保留运行时 UI 投影和轻量阅读位置。当前 Project Workspace 不把文档、译文或 LiteraryMemory 写入 IndexedDB，也不会从旧阅读器快照迁移这些业务数据。历史 non-Local-Agent 阅读会话属于独立兼容路径，不是 Project Agent 的数据来源。
 
