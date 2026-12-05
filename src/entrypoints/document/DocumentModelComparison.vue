@@ -373,7 +373,7 @@ const modelsValid = computed(() => {
   if (choices.some((choice) => !choice.model.trim())) return false;
   const keys = choices.map((choice) => [
     choice.provider, choice.model.trim(), choice.thinkingMode, choice.effort,
-    choice.systemPromptAppendix || '', choice.userPromptTemplate || '',
+    choice.systemPromptOverride || '', choice.systemPromptAppendix || '', choice.userPromptTemplate || '',
   ].join('|'));
   return new Set(keys).size === keys.length;
 });
