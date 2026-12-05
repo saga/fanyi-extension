@@ -1520,34 +1520,40 @@ export default defineBackground({
               ...(m.history ?? []),
             ];
 
+            const runApiChat = async (apiSettings: {
+              provider: 'deepseek' | 'gemini' | 'openai' | 'compatible';
+              baseUrl: string; apiKey: string; model: string;
+            }) => {
+              const issues = validateChatApiSettings(apiSettings);
+              if (issues.length) throw new Error('网页对话 API 配置不完整：' + issues.join('；'));
+              let finalText = '';
+              let streamed = false;
+              for await (const partial of chatStream('', llmMessages, {
+                jsonMode: m.jsonMode === true,
+                signal: controller.signal,
+                api: apiSettings,
+                onUsage: (usage) => port.postMessage({ type: 'usage', usage }),
+              })) {
+                finalText = partial;
+                // JSON 和工具请求先缓冲，避免把待确认的调用参数展示成普通回答。
+                const trimmed = partial.trimStart();
+                if (!trimmed.startsWith('{') && !trimmed.startsWith('```')) {
+                  port.postMessage({ type: 'partial', text: partial });
+                  streamed = true;
+                }
+              }
+              if (!finalText.trim()) throw new Error('模型没有返回内容，请检查模型 ID 或 API 配置');
+              return { content: finalText, provider: apiSettings.provider, model: apiSettings.model, streamed };
+            };
+
             const complete = async (): Promise<{ content: string; provider: string; model: string; usage?: unknown; streamed?: boolean }> => {
               if (backend === 'api') {
-                const apiSettings = {
+                return runApiChat({
                   provider: config.chatProvider || 'deepseek',
                   baseUrl: config.chatApiBaseUrl || '',
                   apiKey: config.chatApiKey || '',
                   model: m.model || config.chatModel || '',
-                } as const;
-                const issues = validateChatApiSettings(apiSettings);
-                if (issues.length) throw new Error('网页对话 API 配置不完整：' + issues.join('；'));
-                let finalText = '';
-                let streamed = false;
-                for await (const partial of chatStream('', llmMessages, {
-                  jsonMode: m.jsonMode === true,
-                  signal: controller.signal,
-                  api: apiSettings,
-                  onUsage: (usage) => port.postMessage({ type: 'usage', usage }),
-                })) {
-                  finalText = partial;
-                  // JSON 和工具请求先缓冲，避免把待确认的调用参数展示成普通回答。
-                  const trimmed = partial.trimStart();
-                  if (!trimmed.startsWith('{') && !trimmed.startsWith('```')) {
-                    port.postMessage({ type: 'partial', text: partial });
-                    streamed = true;
-                  }
-                }
-                if (!finalText.trim()) throw new Error('模型没有返回内容，请检查模型 ID 或 API 配置');
-                return { content: finalText, provider: apiSettings.provider, model: apiSettings.model, streamed };
+                });
               }
 
               let response: Response;
@@ -1576,6 +1582,15 @@ export default defineBackground({
                     reasoning_effort: m.effort || config.chatEffort || 'medium',
                   }),
                 });
+                if (response.status === 404) {
+                  // 服务端尚未部署 client-key 路由时，用同一个 Key 直连上游，不让配置卡在 404。
+                  return runApiChat({
+                    provider: 'deepseek',
+                    baseUrl: 'https://api.deepseek.com/v1',
+                    apiKey,
+                    model: m.model || config.chatModel || 'deepseek-v4-flash',
+                  });
+                }
               } else if (backend === 'remote') {
                 const token = (m.remoteServiceToken || config.remoteServiceToken || '').trim();
                 if (!token) throw new Error('请先配置 Vocal Saga 远端服务 Token');
