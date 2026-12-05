@@ -68,6 +68,8 @@ describe('三模型对比结果展示', () => {
     expect(template).toContain('模型 A/B/C 独立 Prompt');
     expect(template).toContain('getConfig, setConfig');
     expect(template).toContain('promptOverrides?.systemPromptAppendix');
+    expect(template).toContain('choice.systemPromptAppendix ||');
+    expect(template).toContain('choice.userPromptTemplate ||');
 
   });
 
