@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createHighlightRepository,
   createHighlightStorageKey,
+  isExtensionContextInvalidated,
   MAX_HIGHLIGHT_PAGE_BYTES,
   normalizeHighlightPageUrl,
   normalizePersistedHighlight,
@@ -33,6 +34,21 @@ function createMemoryStorage(): HighlightStorageArea & { values: Map<string, unk
     }),
   };
 }
+
+describe('extension context invalidation', () => {
+  it('recognizes the reload-time storage error from an Error instance or a plain string', () => {
+    expect(isExtensionContextInvalidated(new Error('Extension context invalidated.'))).toBe(true);
+    expect(isExtensionContextInvalidated('Extension context invalidated.')).toBe(true);
+    expect(isExtensionContextInvalidated(new Error('extension context INVALIDATED'))).toBe(true);
+  });
+
+  it('does not treat ordinary storage failures as a lost extension context', () => {
+    expect(isExtensionContextInvalidated(new Error('QuotaExceededError'))).toBe(false);
+    expect(isExtensionContextInvalidated(new Error('Failed to fetch'))).toBe(false);
+    expect(isExtensionContextInvalidated(null)).toBe(false);
+    expect(isExtensionContextInvalidated({ message: 'Extension context invalidated.' })).toBe(false);
+  });
+});
 
 describe('persistent highlight storage', () => {
   it('treats ordinary anchor fragments as the same document while preserving query identity', () => {

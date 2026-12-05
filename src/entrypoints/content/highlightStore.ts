@@ -29,6 +29,21 @@ export interface HighlightStorageArea {
 export const HIGHLIGHT_STORAGE_PREFIX = 'fanyi:page-highlights:v1:';
 export const MAX_HIGHLIGHT_PAGE_BYTES = 768 * 1024;
 
+/**
+ * 扩展重载后，页面里的旧 content script 仍存活，但它持有的扩展 API 上下文已被销毁。
+ * 此时所有 chrome.* 调用都会抛这个错误，且在同一页面生命周期内不会自行恢复——
+ * 只有重新加载页面、让新 content script 注入才能重建上下文。
+ *
+ * 因此这不是可重试的临时故障：识别出来后应停止后续存储调用，避免每次高亮操作
+ * 都抛同一个错误并刷屏日志。
+ */
+export function isExtensionContextInvalidated(error: unknown): boolean {
+  const message = error instanceof Error
+    ? error.message
+    : typeof error === 'string' ? error : '';
+  return /extension context invalidated/i.test(message);
+}
+
 /** Anchor fragments share one document key; query parameters remain significant for SPA routes. */
 export function normalizeHighlightPageUrl(rawUrl: string): string {
   const url = new URL(rawUrl);

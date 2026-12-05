@@ -4,6 +4,7 @@ import { logger } from '@/utils/logger';
 import {
   createHighlightRepository,
   createHighlightStorageKey,
+  isExtensionContextInvalidated,
   type PersistedHighlightSource,
 } from './highlightStore';
 
@@ -92,6 +93,10 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   let requestedPageUrl: string | null = null;
   let generation = 0;
   let transition: Promise<void> = Promise.resolve();
+  // 扩展重载后旧 content script 的 storage 上下文永久失效；标记后短路所有读写，
+  // 高亮退化为本页内存态，避免每次操作都抛 "Extension context invalidated." 刷屏。
+  let storageUnavailable = false;
+  let invalidationNoticeShown = false;
 
   function stopRestoreRetry(): void {
     restoreObserver?.disconnect();
@@ -100,6 +105,20 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     if (restoreDeadline) clearTimeout(restoreDeadline);
     restoreTimer = undefined;
     restoreDeadline = undefined;
+  }
+
+  /**
+   * 扩展重载/更新后，本页的旧 content script 仍能操作 DOM，但 storage 上下文已失效。
+   * 返回 true 表示本次错误属于该终态，调用方应立即停止后续存储调用。
+   */
+  function handleStorageError(error: unknown): boolean {
+    if (!isExtensionContextInvalidated(error)) return false;
+    storageUnavailable = true;
+    if (!invalidationNoticeShown) {
+      invalidationNoticeShown = true;
+      logger.info('[Highlighter] 扩展已更新，本页历史高亮需刷新页面后恢复；期间仍可正常高亮。');
+    }
+    return true;
   }
 
   function disposeCurrentPage(removeWrappers: boolean): void {
@@ -127,11 +146,13 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     records: Map<string, PersistedHighlightSource>,
     queue: { current: Promise<void> },
   ): void {
+    if (storageUnavailable) return;
     const snapshot = Array.from(records.values());
     queue.current = queue.current
       .catch(() => undefined)
-      .then(() => repository.save(key, snapshot))
+      .then(() => (storageUnavailable ? undefined : repository.save(key, snapshot)))
       .catch((error: unknown) => {
+        if (handleStorageError(error)) return;
         logger.warn('[Highlighter] 本地高亮保存失败；当前页面高亮仍保留在内存中。', error);
       });
   }
@@ -176,10 +197,14 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
 
     const key = await createHighlightStorageKey(pageUrl);
     let saved: PersistedHighlightSource[] = [];
-    try {
-      saved = await repository.load(key);
-    } catch (error) {
-      logger.warn('[Highlighter] 无法读取本页历史高亮，将继续提供临时高亮。', error);
+    if (!storageUnavailable) {
+      try {
+        saved = await repository.load(key);
+      } catch (error) {
+        if (!handleStorageError(error)) {
+          logger.warn('[Highlighter] 无法读取本页历史高亮，将继续提供临时高亮。', error);
+        }
+      }
     }
     if (currentGeneration !== generation || requestedPageUrl !== pageUrl) return;
 
