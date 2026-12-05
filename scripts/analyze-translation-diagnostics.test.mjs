@@ -33,7 +33,7 @@ describe('translation diagnostics analyzer', () => {
         { runId: 'server-run', at: '2026-12-05T00:00:00.000Z', surface: 'web', stage: 'server-run', status: 'started', details: {} },
         { runId: 'server-run', at: '2026-12-05T00:00:02.000Z', surface: 'web', stage: 'server-run', status: 'completed', durationMs: 2000, details: { blockCount: 10, translatedBlocks: 9, missing: 1 } },
         { runId: 'pdf-run', at: '2026-12-05T00:01:00.000Z', surface: 'pdf', stage: 'translate', status: 'completed', durationMs: 4000, details: { paragraphs: 12, translatedParagraphs: 12 } },
-        { runId: 'pdf-run', at: '2026-12-05T00:01:02.000Z', surface: 'pdf', stage: 'render', status: 'warning', durationMs: 100, details: { paragraphs: 12, rendered: 11, missing: 1 } },
+        { runId: 'pdf-run', at: '2026-12-05T00:01:02.000Z', surface: 'pdf', stage: 'render', status: 'warning', durationMs: 100, details: { paragraphs: 12, rendered: 11, missing: 1, totalDurationMs: 5000 } },
         { runId: 'doc-run', at: '2026-12-05T00:02:00.000Z', surface: 'document', stage: 'run', status: 'warning', durationMs: 5000, details: { sourceSegments: 20, translatedSegments: 20, missing: 0, findings: 3 } },
         { runId: 'doc-run', at: '2026-12-05T00:02:01.000Z', surface: 'document', stage: 'review-batch', status: 'completed', details: { reviewedCount: 20, findingCount: 3 } },
         { runId: 'doc-run', at: '2026-12-05T00:02:05.000Z', surface: 'document', stage: 'retry-failed', status: 'completed', durationMs: 4000, details: { remainingFailedBatches: 0 } },
@@ -49,6 +49,7 @@ describe('translation diagnostics analyzer', () => {
     expect(pdf?.status).toBe('warning');
     expect(pdf?.quality.sourceSegments).toBe(12);
     expect(pdf?.quality.missingSegments).toBe(1);
+    expect(pdf?.durationMs).toBe(5000);
     expect(document?.status).toBe('completed');
     expect(document?.quality.reviewFindings).toBe(3);
     expect(document?.quality.reviewedSegments).toBe(20);

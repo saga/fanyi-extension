@@ -101,7 +101,7 @@ export function analyzeTranslationDiagnostics(payload) {
       if (run.terminalAt === undefined || !Number.isFinite(timestamp) || timestamp >= run.terminalAt) {
         run.terminalRunStatus = candidateStatus;
         if (Number.isFinite(timestamp)) run.terminalAt = timestamp;
-        if (duration !== undefined && stage !== 'retry-failed') run.runDurationMs = duration;
+        if (duration !== undefined && stage !== 'retry-failed') run.runDurationMs = stage === 'render' ? (finiteNumber(details.totalDurationMs) ?? duration) : duration;
       }
     }
 

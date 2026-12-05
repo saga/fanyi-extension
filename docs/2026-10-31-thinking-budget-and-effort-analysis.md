@@ -1,6 +1,6 @@
 # 思考预算与推理强度的实际效果分析
 
-> **范围**：文档翻译使用的 CodeBuddy 本地 Agent（`vocal-saga/local-agent-service` + `@tencent-ai/agent-sdk@0.3.276`）。
+> **范围**：文档翻译使用的 CodeBuddy 本地 Agent（`vocal-saga/literature-service` + `@tencent-ai/agent-sdk@0.3.276`）。
 > **方法**：静态阅读 SDK 与 CLI 产物代码，未做线上抓包。
 > **结论**：`thinkingBudgetTokens` 的数字对当前默认模型 `deepseek-v4.1-flash` 不产生可观测效果；`effort` 的低/中两档同样被钳制为 high。真正影响耗时与质量的只有「思考开/关」。
 
@@ -19,11 +19,11 @@
 ```
 fanyi-extension 配置（thinkingMode / thinkingBudgetTokens / effort）
   → POST /api/documents/... 
-  → local-agent-service/src/agents/taskProfiles.ts:184-190  codeBuddyThinkingOption()
+  → literature-service/src/agents/taskProfiles.ts:184-190  codeBuddyThinkingOption()
       disabled → { type: 'disabled' }
       enabled  → { type: 'enabled', budgetTokens: N }
       adaptive → { type: 'adaptive' }
-  → local-agent-service/src/agents/workbuddy.ts:53  构建 query 参数（thinking / effort）
+  → literature-service/src/agents/workbuddy.ts:53  构建 query 参数（thinking / effort）
   → SDK lib/transport/process-transport.js:255-268  applyThinkingEnv()
       enabled + budgetTokens → env MAX_THINKING_TOKENS=N
       adaptive               → 不设该环境变量
@@ -78,7 +78,7 @@ case "deepseek":
 另外，整个 CLI 产物中 `budget_tokens` 出现 **0 次**：
 
 ```bash
-cd vocal-saga/local-agent-service/node_modules/@tencent-ai/agent-sdk
+cd vocal-saga/literature-service/node_modules/@tencent-ai/agent-sdk
 grep -o 'budget_tokens'          cli/dist/codebuddy-headless.js | wc -l   # 0
 grep -o 'max_thinking_tokens'    cli/dist/codebuddy-headless.js | wc -l   # 2（写入 1 次、Responses 路径剔除 1 次）
 grep -o 'MAX_THINKING_TOKENS'    cli/dist/codebuddy-headless.js | wc -l   # 1
@@ -146,7 +146,7 @@ function getSupportedThinkingLevels(eA) {
 ## 七、复现方式
 
 ```bash
-cd /Users/saga/code-repos/vocal-saga/local-agent-service/node_modules/@tencent-ai/agent-sdk
+cd /Users/saga/code-repos/vocal-saga/literature-service/node_modules/@tencent-ai/agent-sdk
 
 # 1) 预算是否被翻译成标准参数（0 表示没有）
 grep -o 'budget_tokens' cli/dist/codebuddy-headless.js | wc -l
@@ -171,7 +171,7 @@ grep -o 'let eh=eA.modelSettings.providerData??{}.\{600\}' cli/dist/codebuddy-he
 
 ## 2026-11-28 实施结论更新
 
-`local-agent-service` 的文档任务默认采用：初译 `thinking: { type: 'enabled' }` + `effort: 'low'`，审校/分析/预处理为 `adaptive`。**所有任务现在都可在扩展设置中单独改为 `disabled` / `adaptive` / `enabled`**；只有缺失或非法值才回落到任务默认值。调用链不传 `budgetTokens`，不再维护 `thinkingBudgetTokens`，也不在切换思考时补默认 token 数。旧配置中遗留的该字段会被忽略；扩展配置归一化和轨迹展示均不再保留它。SDK 的 `alwaysThinkingEnabled=true` 只影响无 task profile 的旧调用；显式 profile 按任务配置执行。
+`literature-service` 的文档任务默认采用：初译 `thinking: { type: 'enabled' }` + `effort: 'low'`，审校/分析/预处理为 `adaptive`。**所有任务现在都可在扩展设置中单独改为 `disabled` / `adaptive` / `enabled`**；只有缺失或非法值才回落到任务默认值。调用链不传 `budgetTokens`，不再维护 `thinkingBudgetTokens`，也不在切换思考时补默认 token 数。旧配置中遗留的该字段会被忽略；扩展配置归一化和轨迹展示均不再保留它。SDK 的 `alwaysThinkingEnabled=true` 只影响无 task profile 的旧调用；显式 profile 按任务配置执行。
 
 本次是代码与单元测试层面的实现变更；是否在真实模型网关上运行成功，仍以部署后的实际翻译请求验证为准。
 
