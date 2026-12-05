@@ -397,6 +397,12 @@ const config = ref<Config>({
   documentLocalAgentModel: 'auto',
   documentLocalAgentToken: '',
   documentCodeBuddyTaskProfiles: DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES,
+  documentModelComparisonPrompts: {
+    sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
+    modelA: { systemPromptAppendix: '', userPromptTemplate: '' },
+    modelB: { systemPromptAppendix: '', userPromptTemplate: '' },
+    modelC: { systemPromptAppendix: '', userPromptTemplate: '' },
+  },
   documentBatchMaxSegments: 16,
   documentBatchMaxSourceChars: 8000,
   documentTranslationConcurrency: 4,
