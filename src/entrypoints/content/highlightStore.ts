@@ -1,0 +1,128 @@
+/**
+ * Local, URL-scoped persistence for web-highlighter.
+ * Only serializable range metadata is stored; the page URL is hashed and is not
+ * copied into extension storage as plaintext.
+ */
+export interface HighlightDomMeta {
+  parentTagName: string;
+  parentIndex: number;
+  textOffset: number;
+  extra?: unknown;
+}
+export interface PersistedHighlightSource {
+  id: string;
+  text: string;
+  startMeta: HighlightDomMeta;
+  endMeta: HighlightDomMeta;
+  extra?: unknown;
+}
+interface PersistedPageHighlights {
+  version: 1;
+  updatedAt: string;
+  highlights: PersistedHighlightSource[];
+}
+export interface HighlightStorageArea {
+  get(keys: string | string[]): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(keys: string | string[]): Promise<void>;
+}
+export const HIGHLIGHT_STORAGE_PREFIX = 'fanyi:page-highlights:v1:';
+export const MAX_HIGHLIGHT_PAGE_BYTES = 768 * 1024;
+
+/** Anchor fragments share one document key; query parameters remain significant for SPA routes. */
+export function normalizeHighlightPageUrl(rawUrl: string): string {
+  const url = new URL(rawUrl);
+  url.hash = '';
+  return url.href;
+}
+function fallbackHash(value: string): string {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193);
+    second = Math.imul(second ^ (code + index), 0x85ebca6b);
+  }
+  return [first, second].map((part) => (part >>> 0).toString(16).padStart(8, '0')).join('');
+}
+export async function createHighlightStorageKey(rawUrl: string): Promise<string> {
+  const normalizedUrl = normalizeHighlightPageUrl(rawUrl);
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalizedUrl));
+    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return HIGHLIGHT_STORAGE_PREFIX + hash;
+  }
+  return HIGHLIGHT_STORAGE_PREFIX + fallbackHash(normalizedUrl);
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function normalizeMeta(value: unknown): HighlightDomMeta | null {
+  if (!isRecord(value)
+    || typeof value.parentTagName !== 'string'
+    || !Number.isInteger(value.parentIndex)
+    || !Number.isInteger(value.textOffset)
+    || Number(value.parentIndex) < 0
+    || Number(value.textOffset) < 0) return null;
+
+  const meta: HighlightDomMeta = {
+    parentTagName: value.parentTagName,
+    parentIndex: Number(value.parentIndex),
+    textOffset: Number(value.textOffset),
+  };
+  if (value.extra !== undefined) {
+    try { meta.extra = JSON.parse(JSON.stringify(value.extra)) as unknown; } catch { return null; }
+  }
+  return meta;
+}
+/** Validate and JSON-clone one source emitted by web-highlighter. */
+export function normalizePersistedHighlight(value: unknown): PersistedHighlightSource | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || typeof value.text !== 'string') return null;
+  const startMeta = normalizeMeta(value.startMeta);
+  const endMeta = normalizeMeta(value.endMeta);
+  if (!startMeta || !endMeta) return null;
+  const result: PersistedHighlightSource = { id: value.id, text: value.text, startMeta, endMeta };
+  if (value.extra !== undefined) {
+    try { result.extra = JSON.parse(JSON.stringify(value.extra)) as unknown; } catch { return null; }
+  }
+  return result;
+}
+function readStoredHighlights(value: unknown): PersistedHighlightSource[] {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.highlights)) return [];
+  return value.highlights
+    .map(normalizePersistedHighlight)
+    .filter((item): item is PersistedHighlightSource => item !== null);
+}
+export function createHighlightRepository(storage: HighlightStorageArea) {
+  return {
+    async load(storageKey: string): Promise<PersistedHighlightSource[]> {
+      const stored = await storage.get(storageKey);
+      return readStoredHighlights(stored[storageKey]);
+    },
+    async save(storageKey: string, highlights: PersistedHighlightSource[]): Promise<void> {
+      const normalized = highlights
+        .map(normalizePersistedHighlight)
+        .filter((item): item is PersistedHighlightSource => item !== null);
+      if (normalized.length === 0) {
+        await storage.remove(storageKey);
+        return;
+      }
+      const pageStore: PersistedPageHighlights = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        highlights: normalized,
+      };
+      const serialized = JSON.stringify(pageStore);
+      const byteLength = typeof TextEncoder !== 'undefined'
+        ? new TextEncoder().encode(serialized).byteLength
+        : serialized.length * 2;
+      if (byteLength > MAX_HIGHLIGHT_PAGE_BYTES) {
+        throw new Error('本页高亮数据超过本地单页存储上限，未覆盖已有记录');
+      }
+      await storage.set({ [storageKey]: pageStore });
+    },
+    async remove(storageKey: string): Promise<void> {
+      await storage.remove(storageKey);
+    },
+  };
+}

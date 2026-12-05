@@ -78,6 +78,16 @@ export function getStyles(isMobile: boolean): string {
       cursor: help;
     }
 
+    /* web-highlighter wrappers stay independent from translation spans and restoreOriginal(). */
+    .fanyi-highlight-wrap {
+      background: rgba(255, 220, 70, 0.42) !important;
+      color: inherit !important;
+      border-radius: 0.16em;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+      cursor: text;
+    }
+
     /*
      * PDF.js viewer 译文覆盖层。
      * PDF.js 把 PDF 渲染为 canvas 位图，.textLayer span 是透明的文字选择层，

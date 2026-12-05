@@ -1,0 +1,95 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createHighlightRepository,
+  createHighlightStorageKey,
+  MAX_HIGHLIGHT_PAGE_BYTES,
+  normalizeHighlightPageUrl,
+  normalizePersistedHighlight,
+  type HighlightStorageArea,
+  type PersistedHighlightSource,
+} from '../entrypoints/content/highlightStore';
+
+function makeHighlight(id = 'highlight-1'): PersistedHighlightSource {
+  return {
+    id,
+    text: 'A saved passage.',
+    startMeta: { parentTagName: 'P', parentIndex: 0, textOffset: 4 },
+    endMeta: { parentTagName: 'P', parentIndex: 0, textOffset: 20 },
+  };
+}
+function createMemoryStorage(): HighlightStorageArea & { values: Map<string, unknown> } {
+  const values = new Map<string, unknown>();
+  return {
+    values,
+    get: vi.fn(async (key: string | string[]) => {
+      const keys = Array.isArray(key) ? key : [key];
+      return Object.fromEntries(keys.filter((item) => values.has(item)).map((item) => [item, values.get(item)]));
+    }),
+    set: vi.fn(async (items: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(items)) values.set(key, value);
+    }),
+    remove: vi.fn(async (key: string | string[]) => {
+      for (const item of Array.isArray(key) ? key : [key]) values.delete(item);
+    }),
+  };
+}
+
+describe('persistent highlight storage', () => {
+  it('treats ordinary anchor fragments as the same document while preserving query identity', () => {
+    expect(normalizeHighlightPageUrl('https://example.com/article?edition=1#section-a'))
+      .toBe('https://example.com/article?edition=1');
+    expect(normalizeHighlightPageUrl('https://example.com/article?edition=1#section-b'))
+      .toBe('https://example.com/article?edition=1');
+    expect(normalizeHighlightPageUrl('https://example.com/article?edition=2#section-a'))
+      .not.toBe(normalizeHighlightPageUrl('https://example.com/article?edition=1#section-a'));
+  });
+
+  it('derives stable URL-specific keys without embedding the raw URL', async () => {
+    const first = await createHighlightStorageKey('https://example.com/book/chapter-1?lang=en#top');
+    const sameDocument = await createHighlightStorageKey('https://example.com/book/chapter-1?lang=en#bottom');
+    const otherPage = await createHighlightStorageKey('https://example.com/book/chapter-2?lang=en');
+    expect(first).toBe(sameDocument);
+    expect(first).not.toBe(otherPage);
+    expect(first).not.toContain('example.com');
+  });
+
+  it('rejects incomplete or malformed library sources', () => {
+    expect(normalizePersistedHighlight(makeHighlight())).toEqual(makeHighlight());
+    expect(normalizePersistedHighlight({ id: 'broken', text: 'x' })).toBeNull();
+    expect(normalizePersistedHighlight({
+      ...makeHighlight(),
+      startMeta: { parentTagName: 'P', parentIndex: -1, textOffset: 0 },
+    })).toBeNull();
+  });
+
+  it('persists by page key and restores only valid records', async () => {
+    const storage = createMemoryStorage();
+    const repository = createHighlightRepository(storage);
+    const key = await createHighlightStorageKey('https://example.com/article');
+    await repository.save(key, [makeHighlight(), { id: 'invalid' } as PersistedHighlightSource]);
+    expect(await repository.load(key)).toEqual([makeHighlight()]);
+    expect(storage.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the storage entry when the last highlight is removed', async () => {
+    const storage = createMemoryStorage();
+    const repository = createHighlightRepository(storage);
+    const key = await createHighlightStorageKey('https://example.com/article');
+    await repository.save(key, [makeHighlight()]);
+    await repository.save(key, []);
+    expect(await repository.load(key)).toEqual([]);
+    expect(storage.remove).toHaveBeenCalledWith(key);
+  });
+
+  it('does not overwrite existing saved data when a page exceeds the storage guardrail', async () => {
+    const storage = createMemoryStorage();
+    const repository = createHighlightRepository(storage);
+    const key = await createHighlightStorageKey('https://example.com/large');
+    const existing = [makeHighlight()];
+    await repository.save(key, existing);
+    const oversized = makeHighlight('huge');
+    oversized.text = 'x'.repeat(MAX_HIGHLIGHT_PAGE_BYTES);
+    await expect(repository.save(key, [oversized])).rejects.toThrow('超过本地单页存储上限');
+    expect(await repository.load(key)).toEqual(existing);
+  });
+});

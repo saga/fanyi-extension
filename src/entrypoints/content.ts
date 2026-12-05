@@ -17,6 +17,7 @@ import browser from 'webextension-polyfill';
 import { getConfig } from './utils/config';
 import { prepareDocument } from './utils/contentHelper';
 import { getStyles } from './content/styles';
+import { createPersistentHighlighter } from './content/persistentHighlighter';
 import {
   createTranslationController,
   type TranslationController,
@@ -82,6 +83,11 @@ export default defineContentScript({
     style.textContent = getStyles(isMobile);
     (document.head || document.documentElement).appendChild(style);
 
+    // 常驻网页高亮与翻译控制器解耦：扩展启用且页面匹配时自动工作。
+    // 高亮数据只写入扩展本地 storage，按页面 URL 隔离。
+    const persistentHighlighter = createPersistentHighlighter();
+    void persistentHighlighter.start();
+
     // === 移动端入口 ===
     // 悬浮按钮是稳定入口（单击翻译/恢复，长按配置）；三击手势是快捷方式。
     // 桌面端走 popup / 快捷键 / 右键菜单。
@@ -137,6 +143,9 @@ export default defineContentScript({
       const currentPageKey = window.location.pathname + window.location.search;
       if (currentPageKey === lastPageKey) return;
       lastPageKey = currentPageKey;
+
+      // 先移除旧路由的高亮 DOM 包装，再清理翻译节点并恢复新路由的高亮。
+      void persistentHighlighter.navigate();
 
       // 静默恢复上一个页面的翻译状态（不弹状态条），避免新页面被误判
       translation?.restore(true);

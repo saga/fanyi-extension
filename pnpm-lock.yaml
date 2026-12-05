@@ -32,6 +32,9 @@ importers:
       webextension-polyfill:
         specifier: ^0.12.0
         version: 0.12.0
+      web-highlighter:
+        specifier: ^0.8.0
+        version: 0.8.0
     devDependencies:
       '@types/dompurify':
         specifier: ^3.2.0
@@ -1540,6 +1543,9 @@ packages:
     resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
     engines: {node: '>=18'}
 
+  web-highlighter@0.8.0:
+    resolution: {integrity: sha512-rnj0Dvi5mjeWfcI4jTgcrci7D7c4lxeqepcYZq2KcobpjGZAGPDwRooi0j+LOpHZGUZEx/nH5eqn4V4ufE4dxg==}
+
   webextension-polyfill@0.12.0:
     resolution: {integrity: sha512-97TBmpoWJEE+3nFBQ4VocyCdLKfw54rFaJ6EVQYLBCXqCIpLSZkwGgASpv4oPt9gdKCJ80RJlcmNzNn008Ag6Q==}
 
@@ -2898,6 +2904,8 @@ snapshots:
   w3c-xmlserializer@5.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+
+  web-highlighter@0.8.0: {}
 
   webextension-polyfill@0.12.0: {}
 
