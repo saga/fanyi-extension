@@ -1500,7 +1500,7 @@ export default defineBackground({
 
         const m = incoming as {
           context?: PageContext; history?: ChatMessage[]; jsonMode?: boolean;
-          backend?: 'remote' | 'workbuddy' | 'opencode' | 'api'; model?: string;
+          backend?: 'translation' | 'remote' | 'workbuddy' | 'opencode' | 'api'; model?: string;
           thinkingMode?: 'disabled' | 'adaptive' | 'enabled';
           effort?: 'low' | 'medium' | 'high' | 'xhigh'; skillIds?: string[];
           remoteServiceToken?: string;
@@ -1551,7 +1551,32 @@ export default defineBackground({
               }
 
               let response: Response;
-              if (backend === 'remote') {
+              if (backend === 'translation') {
+                // 沿用网页翻译的服务端地址、Provider 与用户自己的 API Key。
+                // 这条链路不发 AUTH_KEY，也不碰服务端 LLM Key。
+                if (config.provider !== 'deepseek') {
+                  throw new Error('沿用翻译配置目前仅支持 DeepSeek Provider，请在翻译设置中切换或改用其他执行服务');
+                }
+                const apiKey = config.deepseekApiKey.trim();
+                if (!apiKey) throw new Error('请先在网页翻译设置中填写 DeepSeek API Key');
+                const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');
+                const endpoint = new URL('/api/client/chat/completions', base).toString();
+                response = await fetch(endpoint, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  signal: controller.signal,
+                  body: JSON.stringify({
+                    provider: 'deepseek',
+                    apiKey,
+                    model: m.model || config.chatModel || 'deepseek-v4-flash',
+                    messages: llmMessages,
+                    stream: false,
+                    ...(m.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+                    thinking: { type: (m.thinkingMode || config.chatThinkingMode || 'adaptive') === 'disabled' ? 'disabled' : 'enabled' },
+                    reasoning_effort: m.effort || config.chatEffort || 'medium',
+                  }),
+                });
+              } else if (backend === 'remote') {
                 const token = (m.remoteServiceToken || config.remoteServiceToken || '').trim();
                 if (!token) throw new Error('请先配置 Vocal Saga 远端服务 Token');
                 const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');

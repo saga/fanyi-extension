@@ -18,12 +18,14 @@
       <section class="chat-controls">
         <label>执行服务
           <select v-model="chatBackend" :disabled="streaming" @change="onBackendChange">
+            <option value="translation">沿用网页翻译配置</option>
             <option value="remote">Vocal Saga 远端服务</option>
             <option value="workbuddy">本地 Workbuddy</option>
             <option value="opencode">本地 OpenCode</option>
             <option value="api">直接调用模型 API</option>
           </select>
         </label>
+        <p v-if="chatBackend === 'translation'" class="field-hint">复用网页翻译的服务端地址、Provider 和 API Key，不需要另填远端服务 Token。</p>
         <template v-if="chatBackend === 'api'">
           <label>API Provider
             <select v-model="chatProvider" :disabled="streaming" @change="onApiProviderChange">
@@ -64,7 +66,7 @@
         <label v-if="chatBackend === 'remote'" class="wide-field">远端服务 Token
           <input v-model="remoteServiceToken" type="password" autocomplete="off" placeholder="Vocal Saga AUTH_KEY" @change="onRemoteTokenChange" />
         </label>
-        <label v-if="chatBackend !== 'remote' && chatBackend !== 'api' && availableSkills.length" class="wide-field">Agent Skills（服务端）
+        <label v-if="chatBackend !== 'remote' && chatBackend !== 'translation' && chatBackend !== 'api' && availableSkills.length" class="wide-field">Agent Skills（服务端）
           <select v-model="chatSkillIds" multiple :disabled="streaming" @change="saveChatSettings">
             <option v-for="skill in availableSkills" :key="skill.id" :value="skill.id">{{ skill.name }}</option>
           </select>
@@ -218,12 +220,7 @@
       仍能让用户粘贴正文继续对话，实现"任何页面都能聊"。
     -->
     <div v-if="manualMode" class="manual-context">
-      <div class="manual-label">
-        无法自动读取本页。扩展会依次尝试 Content Script、Scripting 和 Chrome Debugger。
-        浏览器内部页面、扩展页面、Chrome Web Store 和浏览器 PDF 查看器仍可能被浏览器禁止读取；
-        本地文件还需要在扩展详情中开启“允许访问文件网址”。
-        <span v-if="pagePermissionState === 'missing'">当前扩展尚未获得全站访问权限，请在扩展管理页将网站访问设置为“所有网站”。</span>
-      </div>
+      <div class="manual-label">{{ manualContextHint }}</div>
       <div class="manual-label">也可以粘贴正文继续对话：</div>
       <textarea
         v-model="manualText"
@@ -317,7 +314,7 @@ import { shouldUseJsonMode, type ChatUsage } from '@/entrypoints/service/chat';
 import type { AgentToolRequest } from '@/entrypoints/utils/agentToolProtocol';
 import { executeAgentToolInExtension, previewAgentPageClick, type AgentToolArtifact } from '@/entrypoints/utils/agentToolExecution';
 import type { PageActionResult } from '@/entrypoints/utils/pageScriptExecution';
-import { getConfig, setConfig } from '@/entrypoints/utils/config';
+import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
 import { createChatHistoryKey as historyKey } from './chatHistory';
 import { CHAT_API_DEFAULTS, validateChatApiSettings } from '@/entrypoints/service/chatApi';
 import { buildChatModelChoices } from '@/entrypoints/utils/chatModelChoices';
@@ -436,7 +433,7 @@ const currentPort = ref<browser.Runtime.Port | null>(null);
 // 手动输入上下文模式：自动读取失败时启用，让用户粘贴正文继续对话
 const manualMode = ref(false);
 const manualText = ref('');
-const chatBackend = ref<'remote' | 'workbuddy' | 'opencode' | 'api'>('remote');
+const chatBackend = ref<'translation' | 'remote' | 'workbuddy' | 'opencode' | 'api'>('translation');
 const chatProvider = ref<'deepseek' | 'gemini' | 'openai' | 'compatible'>('deepseek');
 const chatApiBaseUrl = ref('');
 const chatApiKey = ref('');
@@ -444,6 +441,8 @@ const previousApiProvider = ref<'deepseek' | 'gemini' | 'openai' | 'compatible'>
 const pagePermissionState = ref<'checking' | 'granted' | 'missing' | 'unknown'>('checking');
 const debuggerPermissionState = ref<'checking' | 'granted' | 'missing' | 'unsupported' | 'unknown'>('checking');
 const chatModel = ref('');
+const translationProvider = ref<Config['provider']>('deepseek');
+const translationApiKey = ref('');
 const chatThinkingMode = ref<'disabled' | 'adaptive' | 'enabled'>('adaptive');
 const chatEffort = ref<'low' | 'medium' | 'high' | 'xhigh'>('medium');
 const chatSkillIds = ref<string[]>([]);
@@ -473,6 +472,7 @@ const cookiePermissionLabel = computed(() => ({
 }[cookiePermissionState.value]));
 const backendSummary = computed(() => chatBackend.value === 'api'
   ? `${chatProvider.value} · ${chatModel.value || '未选择模型'}`
+  : chatBackend.value === 'translation' ? `沿用翻译配置 · ${chatModel.value || '默认模型'}`
   : chatBackend.value === 'remote' ? 'Vocal Saga' : chatBackend.value === 'workbuddy' ? 'Workbuddy' : chatBackend.value === 'opencode' ? 'OpenCode' : '模型 API');
 const chatConfigIssues = computed(() => {
   if (chatBackend.value === 'api') {
@@ -484,14 +484,40 @@ const chatConfigIssues = computed(() => {
     });
   }
   if (chatBackend.value === 'remote') return remoteServiceToken.value.trim() ? [] : ['尚未填写 Vocal Saga 远端服务 Token'];
+  if (chatBackend.value === 'translation') {
+    const issues: string[] = [];
+    if (translationProvider.value !== 'deepseek') issues.push('网页翻译当前使用的 Provider 不支持沿用 Key，请改用 DeepSeek 或其他执行服务');
+    if (!translationApiKey.value.trim()) issues.push('尚未填写网页翻译的 DeepSeek API Key');
+    return issues;
+  }
   return [];
 });
-const pagePermissionLabel = computed(() => ({
-  checking: '检查中',
-  granted: '当前站点已授权',
-  missing: '未获得全站访问权限',
-  unknown: '浏览器受限页面 / 未知',
-}[pagePermissionState.value]));
+const pagePermissionLabel = computed(() => {
+  if (pagePermissionState.value === 'unknown') {
+    return pageContext.value?.url || resolvedSourceTabId.value != null
+      ? '受限页面（无法读取）'
+      : '无来源网页';
+  }
+  return ({
+    checking: '检查中',
+    granted: '当前站点已授权',
+    missing: '未获得全站访问权限',
+  } as const)[pagePermissionState.value];
+});
+
+/** 手动输入提示要说明当前实际卡在哪一步，不能对无来源页也宣称已尝试三种读取通道。 */
+const manualContextHint = computed(() => {
+  if (pagePermissionState.value === 'missing') {
+    return '扩展尚未获得全站访问权限，请在扩展管理页将网站访问设置为“所有网站”，或粘贴正文继续对话。';
+  }
+  if (!pageContext.value?.url && resolvedSourceTabId.value == null) {
+    return '当前侧栏没有关联到可读取的网页（例如从扩展弹窗直接打开、或当前是浏览器内部页/扩展页）。请打开一个普通网页后点“重新加载”，也可以粘贴正文继续对话。';
+  }
+  if (pagePermissionState.value === 'unknown' && pageContext.value?.url) {
+    return `无法自动读取 ${pageContext.value.url} 的正文：浏览器内部页、扩展页、Chrome Web Store、PDF 查看器等页面可能禁止扩展读取；本地文件还需要在扩展详情中开启“允许访问文件网址”。可以粘贴正文继续对话。`;
+  }
+  return '无法自动读取当前网页正文，可以粘贴正文继续对话。';
+});
 const debuggerPermissionLabel = computed(() => ({
   checking: '检查中', granted: '已授权', missing: '未授权', unsupported: 'Firefox 不支持', unknown: '无法确认',
 }[debuggerPermissionState.value]));
@@ -526,7 +552,13 @@ async function saveChatSettings() {
 
 async function loadChatOptions() {
   const config = await getConfig();
-  chatBackend.value = config.chatBackend || 'remote';
+  translationProvider.value = config.provider || 'deepseek';
+  translationApiKey.value = config.deepseekApiKey || '';
+  const storedBackend = config.chatBackend || 'translation';
+  // 旧配置选了远端服务但没填 Token，这条链路从来发不出请求；自动切到可工作的翻译配置。
+  chatBackend.value = storedBackend === 'remote' && !config.remoteServiceToken && config.deepseekApiKey
+    ? 'translation' : storedBackend;
+  if (chatBackend.value !== storedBackend) await setConfig({ chatBackend: chatBackend.value });
   chatProvider.value = config.chatProvider || 'deepseek';
   previousApiProvider.value = chatProvider.value;
   const savedApiBaseUrl = config.chatApiBaseUrl || '';
@@ -557,9 +589,10 @@ async function refreshChatOptions() {
       availableModels.value = defaults.model ? [{ id: defaults.model }] : [];
       return;
     }
-    if (chatBackend.value === 'remote') {
+    if (chatBackend.value === 'remote' || chatBackend.value === 'translation') {
       const config = await getConfig();
-      const token = remoteServiceToken.value.trim() || config.remoteServiceToken;
+      const token = chatBackend.value === 'remote'
+        ? (remoteServiceToken.value.trim() || config.remoteServiceToken) : '';
       const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');
       const response = await fetch(new URL('/api/v1/models', base), {
         headers: token ? { Authorization: 'Bearer ' + token } : {},
@@ -601,6 +634,8 @@ async function onBackendChange() {
     const defaults = CHAT_API_DEFAULTS[chatProvider.value];
     chatModel.value = defaults.model;
     chatApiBaseUrl.value = defaults.baseUrl;
+  } else if (chatBackend.value === 'translation') {
+    chatModel.value = 'deepseek-v4-flash';
   } else {
     chatModel.value = '';
   }
@@ -1048,11 +1083,13 @@ async function loadContext(preferredTabId?: number, restoreHistory = true) {
       errorMsg.value = resp.error;
       status.value = 'error';
       manualMode.value = true;
+      void refreshPermissionStatus();
     }
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : '加载失败';
     status.value = 'error';
     manualMode.value = true;
+    void refreshPermissionStatus();
   }
 }
 
@@ -1584,15 +1621,14 @@ async function refreshPermissionStatus() {
     const pageUrl = new URL(rawUrl);
     if (pageUrl.protocol === 'file:') {
       pagePermissionState.value = 'unknown';
-      chatOptionsError.value = '读取本地文件还需要在扩展详情页开启“允许访问文件网址”。';
     } else if (pageUrl.protocol === 'http:' || pageUrl.protocol === 'https:') {
       pagePermissionState.value = await browser.permissions.contains({
         origins: [pageUrl.origin + '/*'],
         permissions: ['scripting'],
       }) ? 'granted' : 'missing';
     } else {
+      // 这是页面读取提示，不是模型/权限目录错误，不能塞进 chatOptionsError 的红色配置横幅。
       pagePermissionState.value = 'unknown';
-      chatOptionsError.value = '当前是浏览器内部或扩展页面，浏览器可能禁止扩展读取其内容。';
     }
   } catch {
     pagePermissionState.value = 'unknown';
@@ -1942,6 +1978,13 @@ onUnmounted(() => {
     overscroll-behavior: contain;
   }
   .chat-controls label { flex-basis: 100%; }
+}
+
+.field-hint {
+  margin: -2px 0 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #8a8a8a;
 }
 
 .banner {

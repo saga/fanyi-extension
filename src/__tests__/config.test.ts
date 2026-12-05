@@ -44,7 +44,7 @@ const defaultConfig: Config = {
   localAgentUrl: 'http://127.0.0.1:8789',
   localAgentModel: 'auto',
   localAgentToken: '',
-  chatBackend: 'remote',
+  chatBackend: 'translation',
   chatProvider: 'deepseek',
   chatApiBaseUrl: 'https://api.deepseek.com/v1',
   chatApiKey: '',

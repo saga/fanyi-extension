@@ -110,7 +110,7 @@ export interface Config {
   localAgentToken: string;
 
   /** 对话执行后端独立于翻译路由：remote 使用 Vocal Saga Cloud API；本地使用 Literature Service。 */
-  chatBackend: 'remote' | 'workbuddy' | 'opencode' | 'api';
+  chatBackend: 'remote' | 'translation' | 'workbuddy' | 'opencode' | 'api';
   chatProvider: 'deepseek' | 'gemini' | 'openai' | 'compatible';
   chatApiBaseUrl: string;
   chatApiKey: string;
@@ -275,7 +275,7 @@ const defaultConfig: Config = {
   localAgentModel: 'auto',
   localAgentToken: '',
 
-  chatBackend: 'remote',
+  chatBackend: 'translation',
   chatProvider: 'deepseek',
   chatApiBaseUrl: 'https://api.deepseek.com/v1',
   chatApiKey: '',
