@@ -785,7 +785,7 @@ export function useDocumentTranslation() {
         throw new Error(response?.error || '翻译失败');
       }
       const trace = response.trace;
-      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'document', stage: 'provider-request', status: 'completed', durationMs: Date.now() - providerRequestStartedAt, details: { segmentCount: segments.length, provider: trace?.provider || options.localAgentProvider || options.provider || 'unknown', cacheSource: trace?.cacheSource || 'unknown', inputBytes: trace?.inputBytes ?? 0, outputBytes: trace?.outputBytes ?? 0, outputBlocks: trace?.outputBlocks ?? 0, missingInResponseCount: trace?.missingInResponse?.length ?? 0, jsonParseFailed: !!trace?.jsonParseFailed } });
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'document', stage: 'provider-request', status: 'completed', durationMs: Date.now() - providerRequestStartedAt, details: { segmentCount: segments.length, provider: trace?.provider || options.localAgentProvider || options.provider || 'unknown', model: options.localAgentModel || options.model || 'auto', cacheSource: trace?.cacheSource || 'unknown', translationMode: trace?.translationMode || options.translationMode || 'literary', inputBytes: trace?.inputBytes ?? 0, reservedMaxTokens: trace?.reservedMaxTokens ?? 0, outputBytes: trace?.outputBytes ?? 0, outputBlocks: trace?.outputBlocks ?? 0, missingInResponseCount: trace?.missingInResponse?.length ?? 0, jsonParseFailed: !!trace?.jsonParseFailed } });
       if (literaryMode && response.trace) {
         recordDiagnostic('provider-trace', trace.cacheSource === 'model' ? 'completed' : 'info',
           trace.cacheSource === 'model' ? '本批由翻译 Provider 新生成结果' :
