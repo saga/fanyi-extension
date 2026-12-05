@@ -243,7 +243,7 @@ export function parseHtmlDocument(
 
   return {
     format: 'html',
-    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
+    title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
     segments,
     meta: {
       charCount: segments.reduce((n, s) => n + s.text.length, 0),
