@@ -46,6 +46,7 @@ import type {
 } from '../../../types/messages';
 
 import { logger } from '../../../utils/logger';
+import { createTranslationRunId, recordTranslationDiagnostic } from '../../../utils/translationDiagnostics';
 
 // ============================================================
 // 检测
@@ -106,8 +107,10 @@ export function startPdfJsPageWatcher(
   config: Config,
   state: TranslationState,
   onStatus: (msg: string, type: 'loading' | 'success' | 'error') => void,
+  clientRunId = createTranslationRunId(),
 ): void {
   stopPdfJsPageWatcher();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'incremental-watch', status: 'started' });
 
   // 用首轮翻译的原文→译文映射作为缓存种子，避免对已翻译页面重复请求。
   const translations = new Map<string, string>();
@@ -151,6 +154,7 @@ export function startPdfJsPageWatcher(
         continue;
       }
 
+      const pageStartedAt = Date.now();
       const missing = paras.filter((p) => !translations.has(p.text) && !attempted.has(p.text));
       for (const para of paras) attempted.add(para.text);
       if (missing.length > 0) {
@@ -158,11 +162,13 @@ export function startPdfJsPageWatcher(
         try {
           const newlyTranslated = await translateNewParagraphs(missing, config, getPageUrl());
           for (const [text, translated] of newlyTranslated) translations.set(text, translated);
+          void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'incremental-page', status: newlyTranslated.size === missing.length ? 'completed' : 'warning', durationMs: Date.now() - pageStartedAt, details: { page: pageNo, paragraphs: missing.length, translated: newlyTranslated.size, missing: missing.length - newlyTranslated.size } });
           if (newlyTranslated.size > 0) {
             onStatus(`新页面翻译完成（${newlyTranslated.size} 段）`, 'success');
           }
         } catch (error) {
-          logger.warn('[PdfJs] incremental page translation failed:', error);
+          void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'incremental-page', status: 'failed', durationMs: Date.now() - pageStartedAt, details: { page: pageNo, paragraphs: missing.length, errorType: error instanceof Error ? error.name : 'unknown' } });
+          logger.warn('[PdfJs] incremental page translation failed:', error instanceof Error ? error.name : 'unknown');
         }
       }
       ensurePageOverlays(paras, translations, state);
@@ -213,6 +219,7 @@ export function startPdfJsPageWatcher(
       stopped = true;
       if (timer !== null) clearTimeout(timer);
       observer.disconnect();
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'incremental-watch', status: 'info', details: { outcome: 'stopped' } });
       if (pdfJsPageWatcher === watcher) pdfJsPageWatcher = null;
     },
   };
@@ -882,6 +889,10 @@ export async function translatePdfJsViewer(
   state: TranslationState,
   onStatus: (msg: string, type: 'loading' | 'success' | 'error') => void,
 ): Promise<PdfJsTranslationResult> {
+  const clientRunId = createTranslationRunId();
+  const runStartedAt = Date.now();
+  const extractStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'extract', status: 'started' });
   onStatus('正在提取 PDF 文本...', 'loading');
 
   const lines = collectLines(document);
@@ -893,6 +904,7 @@ export async function translatePdfJsViewer(
   // 跳过过短段落（< 3 字符），避免抓到页码、装饰符号
   const translatable = paragraphs.filter((p) => p.text.length >= 3);
   const skippedCount = paragraphs.length - translatable.length;
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'extract', status: 'completed', durationMs: Date.now() - extractStartedAt, details: { lines: lines.length, paragraphs: paragraphs.length, translatable: translatable.length, skipped: skippedCount, pages: new Set(translatable.map((para) => pageNumber(para.page))).size } });
 
   if (translatable.length === 0) {
     throw new Error('PDF.js viewer 中没有可翻译的段落。');
@@ -930,6 +942,8 @@ export async function translatePdfJsViewer(
   }
 
   let translations: Map<string, string>;
+  const translateStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'started', details: { chunks: chunks.length, paragraphs: translatable.length, route: config.useServerTranslation && !config.useLocalAgent ? 'server' : config.useLocalAgent ? 'local-agent' : 'extension-provider' } });
   let cacheWarning: string | undefined;
   if (config.useServerTranslation && !config.useLocalAgent) {
     onStatus('正在提交远程翻译并检查服务器缓存…', 'loading');
@@ -948,7 +962,10 @@ export async function translatePdfJsViewer(
     );
   }
 
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'completed', durationMs: Date.now() - translateStartedAt, details: { chunks: chunks.length, requestedParagraphs: translatable.length, translatedParagraphs: translations.size } });
+
   // 渲染覆盖层
+  const renderStartedAt = Date.now();
   let renderedCount = 0;
   for (const block of blocks) {
     const translated = translations.get(block.id);
@@ -967,9 +984,11 @@ export async function translatePdfJsViewer(
 
   // PDF.js 只渲染视口附近的页面。首轮完成后继续观察，滚动到后续页面时增量翻译。
   if (renderedCount > 0) {
-    startPdfJsPageWatcher(config, state, onStatus);
+    startPdfJsPageWatcher(config, state, onStatus, clientRunId);
   }
 
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'render', status: 'completed', durationMs: Date.now() - renderStartedAt, details: { rendered: renderedCount, missing: Math.max(0, translatable.length - renderedCount), skipped: skippedCount, totalDurationMs: Date.now() - runStartedAt } });
+  logger.info(`[PdfJs][SessionSummary] clientRunId=${clientRunId} pages=${new Set(translatable.map((para) => pageNumber(para.page))).size} paragraphs=${translatable.length} rendered=${renderedCount} skipped=${skippedCount} wallMs=${Date.now() - runStartedAt}`);
   logger.debug(
     `[PdfJs] Translation complete: ${renderedCount}/${translatable.length} paragraphs rendered`,
   );

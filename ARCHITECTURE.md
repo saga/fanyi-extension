@@ -807,6 +807,19 @@ handleFullTranslation()
 - `[Background][ChunkTrace] OUTPUT`: outputBlocks、outputIds、missingInResponse
 - `[ContentScript][ChunkTrace]`: chunk 级别的 input/output/missing 对比
 
+### 11.3 Client Translation Diagnostics
+
+客户端诊断存储在扩展本地 storage 的独立键 `translationDiagnostics.v1` 中，不与翻译缓存、文档快照或 Literature Service 数据混用。
+
+- 网页翻译以一次 `translateChunksViaBackground` 调用作为 client run，记录 chunk/block 总量、成功/失败/缺失/重试恢复计数和 wall time。
+- PDF.js 记录文本提取、翻译、覆盖层回填阶段耗时，并对滚动后增量出现的页面单独记录页码、段落数、成功数和失败类别。
+- 文档翻译记录 Run、批次耗时、失败重试、审校结果和 Run 总耗时；同一 Run 的诊断事件共享 client run ID。
+- Popup 的“导出诊断”导出最近 14 天最多 1000 条事件。JSON 带 schemaVersion，便于后续脚本分析。
+- 只允许保存计数、耗时、路由/模型标识、状态和错误类别。原文、译文、Prompt、请求正文、Cookie、API Key、Authorization 和 URL 不得进入诊断记录。
+- 诊断存储失败不影响翻译；清除诊断不触碰缓存、项目数据和服务端历史。
+
+客户端 client run ID 目前仅用于扩展侧事件关联，不修改服务端请求协议；服务端 requestId/Run ID 仍由 Literature Service 自己产生和管理。
+
 ### 11.2 SessionSummary
 
 翻译完成后的会话级统计：

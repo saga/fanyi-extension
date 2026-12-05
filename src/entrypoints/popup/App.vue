@@ -186,7 +186,9 @@
         <button @click="restoreOriginal" title="恢复原网页">恢复</button>
         <button @click="saveOriginal" title="保存原始 HTML 到服务端（不翻译）">保存原文</button>
         <button @click="clearCache" title="清空所有翻译缓存">清除缓存</button>
+        <button @click="exportDiagnostics" title="导出最近 14 天的脱敏翻译诊断记录">导出诊断</button>
       </div>
+      <span v-if="diagnosticExportMessage" class="hint-text" role="status">{{ diagnosticExportMessage }}</span>
       <span v-if="cacheClearMessage" class="hint-text" role="status">{{ cacheClearMessage }}</span>
       <span v-if="saveOriginalMessage" class="hint-text" role="status">{{ saveOriginalMessage }}</span>
     </div>
@@ -199,6 +201,7 @@ import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
 import { isLocalAgentServiceAvailable } from '@/entrypoints/utils/localAgentHealth';
 import { openSidePanel } from '@/entrypoints/utils/sidePanel';
 import { isPdfDownloadUrl, isPdfUrl } from '@/entrypoints/utils/pdfSource';
+import { exportTranslationDiagnostics } from '@/utils/translationDiagnostics';
 
 const config = ref<Config>({
   sourceLang: 'auto',
@@ -242,6 +245,7 @@ const localAgentPathItems = computed(() => localAgentDiagnostics.value ? [
 ] : []);
 const cacheClearMessage = ref('');
 const saveOriginalMessage = ref('');
+const diagnosticExportMessage = ref('');
 /** 「其它」折叠面板状态（默认收起，保持 popup 紧凑）。 */
 const moreExpanded = ref(false);
 let checkTimer: number | null = null;
@@ -266,6 +270,24 @@ onUnmounted(() => {
   if (serverUrlTimer) clearTimeout(serverUrlTimer);
   if (healthPollTimer) clearInterval(healthPollTimer);
 });
+
+async function exportDiagnostics() {
+  diagnosticExportMessage.value = '';
+  try {
+    const json = await exportTranslationDiagnostics();
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = 'fanyi-translation-diagnostics-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    const parsed = JSON.parse(json) as { eventCount?: number };
+    diagnosticExportMessage.value = '已导出 ' + (parsed.eventCount ?? 0) + ' 条脱敏事件（最近 14 天，最多 1000 条）';
+  } catch (error) {
+    diagnosticExportMessage.value = '诊断导出失败：' + (error instanceof Error ? error.message : String(error));
+  }
+}
 
 async function saveConfig() {
   // Popup settings are for webpage/selection translation only. Never write the resolved

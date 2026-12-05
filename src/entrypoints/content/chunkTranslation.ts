@@ -14,6 +14,7 @@ import type { TranslateChunkResponse } from '../../types/messages';
 import type { PromptStyle, TranslationMode } from '../service/deepseek';
 
 import { logger } from '../../utils/logger';
+import { createTranslationRunId, recordTranslationDiagnostic } from '../../utils/translationDiagnostics';
 
 /**
  * Page-level literary post-edit prompt. The shared translation service still owns the outer
@@ -240,6 +241,7 @@ export interface ChunkCallContext {
   onFailure: () => void;
   onApply: (chunkMap: Map<string, string>) => void;
   translatedIds: Set<string>;
+  clientRunId: string;
   onChunkComplete: (
     outcome: 'fully-ok' | 'needed-retry' | 'hard-failed',
     recoveredCount: number,
@@ -270,6 +272,8 @@ export async function translateChunksViaBackground(
   voiceContextOverride?: unknown,
 ): Promise<{ allSucceeded: boolean; translatedIds: Set<string>; voiceContext: unknown }> {
   const runStartedAt = Date.now();
+  const clientRunId = createTranslationRunId();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'translate', status: 'started', details: { chunkCount: chunks.length, blockCount: chunks.reduce((sum, chunk) => sum + chunk.blocks.length, 0), sourceLang, targetLang, mobile: isMobile, warmupSkipped: skipWarmup } });
   logger.debug('[ContentScript] translateChunksViaBackground called, chunks:', chunks.length);
 
   const maxConcurrency = isMobile ? 2 : 4;
@@ -349,6 +353,7 @@ export async function translateChunksViaBackground(
             }
           },
           translatedIds,
+          clientRunId,
         },
       );
       completedCount++;
@@ -390,8 +395,9 @@ export async function translateChunksViaBackground(
     `neededRetry=${stats.neededRetry}(recovered=${stats.neededRetryRecovered},stillMissing=${stats.neededRetryStillMissing}) ` +
     `hardFailed=${stats.hardFailed}${errorCatStr}` +
     (stats.firstErrorMsg ? ` firstError="${stats.firstErrorMsg.substring(0, 100)}"` : '') +
-    ` wallMs=${Date.now() - runStartedAt} warmupSkipped=${skipWarmup}`,
+    ` wallMs=${Date.now() - runStartedAt} warmupSkipped=${skipWarmup} clientRunId=${clientRunId}`, 
   );
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'translate', status: hasFailure ? 'warning' : 'completed', durationMs: Date.now() - runStartedAt, details: { chunkCount: chunks.length, blockCount: chunks.reduce((sum, chunk) => sum + chunk.blocks.length, 0), translatedCount: translatedIds.size, fullyOk: stats.fullyOk, neededRetry: stats.neededRetry, recoveredCount: stats.neededRetryRecovered, stillMissingCount: stats.neededRetryStillMissing, hardFailed: stats.hardFailed, warmupSkipped: skipWarmup } });
   return { allSucceeded: !hasFailure, translatedIds, voiceContext: voiceContext ?? null };
 }
 
@@ -427,13 +433,8 @@ async function translateChunkPayload(
     if (!response.success) {
       ctx.onFailure();
       logger.error(
-        `[ContentScript] ${label} translation FAILED — full response:`,
-        {
-          success: response.success,
-          error: response.error,
-          debugInfo: response.debugInfo ?? null,
-          rawResponse: response,
-        },
+        `[ContentScript] ${label} translation FAILED`,
+        { errorCategory: categorizeError(response.error || ''), hasDebugInfo: !!response.debugInfo },
       );
       if (!isRetry) {
         ctx.onChunkComplete('hard-failed', 0, 0, response.error || 'unknown');
@@ -465,10 +466,7 @@ async function translateChunkPayload(
         `[ContentScript][ChunkTrace] chunk=${label} model returned ${outputIds.length}/${inputIds.length} entries — root cause in [Background][ChunkTrace] OUTPUT/MISSING`,
       );
       if (response.trace) {
-        logger.warn(
-          `[ContentScript][ChunkTrace] chunk=${label} trace from background:\n` +
-            JSON.stringify(response.trace, null, 2),
-        );
+        logger.debug('[ContentScript][ChunkTrace] background trace available; details omitted from persistent logs.');
       }
     }
 

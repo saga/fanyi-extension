@@ -23,6 +23,7 @@ import {
   type LiteraryReviewFinding,
 } from '../utils/document/literary';
 import type { DocumentTranslationSnapshot } from '../utils/document/sessionStore';
+import { createTranslationRunId, exportTranslationDiagnostics, recordTranslationDiagnostic } from '../../utils/translationDiagnostics';
 
 /**
  * 文学翻译执行器。
@@ -259,6 +260,7 @@ type LiteraryDiagnosticStatus = 'started' | 'completed' | 'info' | 'warning' | '
 
 interface LiteraryDiagnosticEvent {
   id: string;
+  runId: string;
   at: string;
   stage: string;
   status: LiteraryDiagnosticStatus;
@@ -486,6 +488,7 @@ export function useDocumentTranslation() {
   // 重试必须沿用上一轮批次顺序（其中可能把当前阅读页提到了最前面）。
   let lastRunSegmentIds: string[] = [];
   let diagnosticSequence = 0;
+  let activeClientRunId = createTranslationRunId();
   const isCurrentRun = (runId: number) => generation === runId;
 
   /**
@@ -501,6 +504,7 @@ export function useDocumentTranslation() {
     const at = new Date().toISOString();
     const entry: LiteraryDiagnosticEvent = {
       id: at + '-' + (++diagnosticSequence),
+      runId: activeClientRunId,
       at,
       stage,
       status,
@@ -513,6 +517,10 @@ export function useDocumentTranslation() {
     literaryStatus.value.diagnostics = [...literaryStatus.value.diagnostics, entry].slice(-120);
     const log = status === 'failed' ? console.error : status === 'warning' ? console.warn : console.info;
     log.call(console, '[document-reader][trace]', JSON.stringify({ ...entry, details }));
+    void recordTranslationDiagnostic({
+      runId: activeClientRunId, surface: 'document', stage, status,
+      details: Object.fromEntries(Object.entries(details).filter(([key]) => !/error|prompt|segment.?id/i.test(key))),
+    });
   }
 
   async function checkpoint(options: TranslateOptions): Promise<void> {
@@ -975,6 +983,9 @@ export function useDocumentTranslation() {
     }
     generation++;
     const runId = generation;
+    activeClientRunId = createTranslationRunId();
+    const reviewStartedAt = Date.now();
+    void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'review-existing', status: 'started', details: { segmentCount: candidates.length } });
     state.value.running = true;
     state.value.error = '';
     state.value.workStage = '重新审校中';
@@ -1013,8 +1024,10 @@ export function useDocumentTranslation() {
         }),
       );
       await checkpoint(options);
+      void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'review-existing', status: 'completed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: candidates.length, reviewedCount: reviewed.translations.size, findingCount: reviewed.findings.length } });
     } catch (error) {
       if (isCurrentRun(runId)) {
+        void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'review-existing', status: 'failed', durationMs: Date.now() - reviewStartedAt, details: { segmentCount: candidates.length, errorType: error instanceof Error ? error.name : 'unknown' } });
         state.value.error = '重新审校失败：' + (error instanceof Error ? error.message : String(error));
       }
     } finally {
@@ -1057,6 +1070,9 @@ export function useDocumentTranslation() {
       if (preseededMemory) literaryMemory.value = preseededMemory;
     }
     const runId = generation;
+    activeClientRunId = createTranslationRunId();
+    const runStartedAt = Date.now();
+    void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'run', status: 'started', details: { sourceSegments: segments.length, sourceLang: options.sourceLang, targetLang: options.targetLang, format: options.documentFormat || 'unknown', route: shouldUseRemoteDocumentTranslation(options) ? 'cloud-document-api' : options.useLocalAgent ? 'local-agent' : 'extension-provider' } });
     const literaryEnabled = startsLiteraryBook;
     const literaryProfileEnabled = literaryEnabled || options.translationMode === 'literary';
     literaryStatus.value.enabled = literaryProfileEnabled;
@@ -1105,6 +1121,7 @@ export function useDocumentTranslation() {
     state.value.running = pendingBatches.length > 0;
     state.value.activeSegmentIds = new Set();
     if (pendingBatches.length === 0) {
+      void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'run', status: 'completed', durationMs: Date.now() - runStartedAt, details: { sourceSegments: segments.length, pendingSegments: 0, noOp: true } });
       if (options.literaryMode || options.translationMode === 'literary') {
         recordDiagnostic('run', 'info', '本次没有待翻译片段，因此未调用分析、初译或审校', {
           totalSegments: segments.length,
@@ -1229,6 +1246,7 @@ export function useDocumentTranslation() {
         }
         let ok = false;
         for (let attempt = 0; attempt <= retries && isCurrentRun(runId); attempt++) {
+          const batchStartedAt = Date.now();
           try {
             state.value.workStage = '翻译中';
             if (remoteMode) {
@@ -1254,6 +1272,7 @@ export function useDocumentTranslation() {
                 );
               }
             }
+            if (literaryProfileEnabled) recordDiagnostic('translation-batch', 'completed', '翻译批次完成', { batchIndex: index, attempt: attempt + 1, segmentCount: batch.length, translatedCount: batch.filter((segment) => !!state.value.translations.get(segment.id)?.trim()).length, durationMs: Date.now() - batchStartedAt });
             if (ok) break;
           } catch (err) {
             if (!isCurrentRun(runId)) return;
@@ -1261,7 +1280,7 @@ export function useDocumentTranslation() {
               attempt === retries ? '翻译批次最终失败' : '翻译批次失败，准备重试',
               {
                 batchIndex: index, attempt: attempt + 1, retriesAllowed: retries,
-                segmentCount: batch.length, firstSegmentId: batchIds[0] || '',
+                segmentCount: batch.length, durationMs: Date.now() - batchStartedAt, firstSegmentId: batchIds[0] || '',
                 error: (err instanceof Error ? err.message : String(err)).slice(0, 240),
               });
             if (attempt === retries) {
@@ -1307,6 +1326,7 @@ export function useDocumentTranslation() {
     }
 
     if (isCurrentRun(runId)) {
+      void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'run', status: state.value.failedBatches.length ? 'warning' : 'completed', durationMs: Date.now() - runStartedAt, details: { sourceSegments: segments.length, translatedSegments: state.value.translations.size, completedBatches: state.value.workDone, totalWorkBatches: state.value.workTotal, failedBatches: state.value.failedBatches.length, reviewedSegments: literaryStatus.value.reviewedSegments, findings: literaryStatus.value.reviewFindings.length } });
       state.value.failedBatches.sort((a, b) => a - b);
       state.value.running = false;
       state.value.workStage = '';
@@ -1321,6 +1341,7 @@ export function useDocumentTranslation() {
             reviewedSegments: literaryStatus.value.reviewedSegments,
             findings: literaryStatus.value.reviewFindings.length,
             entities: literaryMemory.value.entities.length,
+            durationMs: Date.now() - runStartedAt,
             characterVoices: literaryMemory.value.characterVoices.length,
           });
       }
@@ -1346,6 +1367,9 @@ export function useDocumentTranslation() {
       ...(options.literaryMode ? { splitOnContextChange: true } : {}),
     });
     const runId = ++generation;
+    activeClientRunId = createTranslationRunId();
+    const retryStartedAt = Date.now();
+    void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'retry-failed', status: 'started', details: { failedBatchCount: failed.length } });
     state.value.failedBatches = [];
     state.value.error = '';
     state.value.running = true;
@@ -1384,12 +1408,13 @@ export function useDocumentTranslation() {
     if (isCurrentRun(runId)) {
       state.value.failedBatches.sort((a, b) => a - b);
       state.value.running = false;
+      void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'retry-failed', status: state.value.failedBatches.length ? 'warning' : 'completed', durationMs: Date.now() - retryStartedAt, details: { remainingFailedBatches: state.value.failedBatches.length } });
       await checkpoint(effectiveOptions);
     }
   }
 
   return {
     state, run, retryFailed, reviewExistingSegments, stop, reset, literaryMemory, literaryStatus,
-    getSnapshot, restoreSnapshot,
+    getSnapshot, restoreSnapshot, exportDiagnostics: exportTranslationDiagnostics,
   };
 }
