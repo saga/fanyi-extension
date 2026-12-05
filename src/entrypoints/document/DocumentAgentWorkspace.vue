@@ -1647,7 +1647,7 @@ watch(
   { flush: 'post' },
 );
 
-// 只在 Agent Tab 激活且本机 Agent 可用时查找关联。切回 Tab 时仅在当前组件尚无项目状态时恢复。
+// 只在 Agent Tab 激活且 Literature Service 可用时查找关联。切回 Tab 时仅在当前组件尚无项目状态时恢复。
 watch(
   () => [props.active, props.useLocalAgent] as const,
   ([active, enabled]) => {

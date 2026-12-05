@@ -897,6 +897,7 @@ export async function translatePdfJsViewer(
 
   const lines = collectLines(document);
   if (lines.length === 0) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'extract', status: 'failed', durationMs: Date.now() - extractStartedAt, details: { lineCount: 0, errorType: 'no-rendered-text' } });
     throw new Error('PDF.js viewer 中没有已渲染的文字。请滚动到要翻译的页面后重试。');
   }
 
@@ -907,6 +908,7 @@ export async function translatePdfJsViewer(
   void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'extract', status: 'completed', durationMs: Date.now() - extractStartedAt, details: { lines: lines.length, paragraphs: paragraphs.length, translatable: translatable.length, skipped: skippedCount, pages: new Set(translatable.map((para) => pageNumber(para.page))).size } });
 
   if (translatable.length === 0) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'extract', status: 'failed', durationMs: Date.now() - extractStartedAt, details: { lines: lines.length, paragraphs: paragraphs.length, translatable: 0, errorType: 'no-translatable-paragraphs' } });
     throw new Error('PDF.js viewer 中没有可翻译的段落。');
   }
 
@@ -945,21 +947,26 @@ export async function translatePdfJsViewer(
   const translateStartedAt = Date.now();
   void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'started', details: { chunks: chunks.length, paragraphs: translatable.length, route: config.useServerTranslation && !config.useLocalAgent ? 'server' : config.useLocalAgent ? 'local-agent' : 'extension-provider' } });
   let cacheWarning: string | undefined;
-  if (config.useServerTranslation && !config.useLocalAgent) {
-    onStatus('正在提交远程翻译并检查服务器缓存…', 'loading');
-    translations = await translateBlocksViaServer(
-      config, blocks, pageUrl, document.title || 'PDF', {},
-      (message) => { cacheWarning = message; },
-    );
-  } else {
-    translations = await translateParagraphs(
-      chunks,
-      config.sourceLang,
-      config.targetLang,
-      pageUrl,
-      (current, total) => onStatus(`PDF 翻译进度: ${current}/${total}`, 'loading'),
-      config.promptStyle,
-    );
+  try {
+    if (config.useServerTranslation && !config.useLocalAgent) {
+      onStatus('正在提交远程翻译并检查服务器缓存…', 'loading');
+      translations = await translateBlocksViaServer(
+        config, blocks, pageUrl, document.title || 'PDF', {},
+        (message) => { cacheWarning = message; },
+      );
+    } else {
+      translations = await translateParagraphs(
+        chunks,
+        config.sourceLang,
+        config.targetLang,
+        pageUrl,
+        (current, total) => onStatus(`PDF 翻译进度: ${current}/${total}`, 'loading'),
+        config.promptStyle,
+      );
+    }
+  } catch (error) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'failed', durationMs: Date.now() - translateStartedAt, details: { chunks: chunks.length, paragraphs: translatable.length, errorType: error instanceof Error ? error.name : 'unknown' } });
+    throw error;
   }
 
   void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'completed', durationMs: Date.now() - translateStartedAt, details: { chunks: chunks.length, requestedParagraphs: translatable.length, translatedParagraphs: translations.size } });

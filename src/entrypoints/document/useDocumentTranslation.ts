@@ -580,6 +580,7 @@ export function useDocumentTranslation() {
             typeof item.details === 'string' &&
             ['started', 'completed', 'info', 'warning', 'failed'].includes(item.status))
           .slice(-120)
+          .map((item) => ({ ...item, runId: typeof item.runId === 'string' ? item.runId : 'legacy' }))
         : [],
     };
     state.value = {

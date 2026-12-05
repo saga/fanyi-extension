@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const storage = vi.hoisted(() => ({
-  data: {} as Record<string, unknown>,
-  get: vi.fn(async (key: string) => ({ [key]: storage.data[key] })),
-  set: vi.fn(async (value: Record<string, unknown>) => { Object.assign(storage.data, value); }),
-  remove: vi.fn(async (key: string) => { delete storage.data[key]; }),
-}));
+const storage = vi.hoisted(() => {
+  const state = { data: {} as Record<string, unknown> };
+  return {
+    state,
+    get: vi.fn(async (key: string) => ({ [key]: state.data[key] })),
+    set: vi.fn(async (value: Record<string, unknown>) => { Object.assign(state.data, value); }),
+    remove: vi.fn(async (key: string) => { delete state.data[key]; }),
+  };
+});
 
 vi.mock('webextension-polyfill', () => ({
   default: { storage: { local: storage } },
@@ -20,7 +23,7 @@ import {
 
 describe('translation diagnostics', () => {
   beforeEach(async () => {
-    storage.data = {};
+    storage.state.data = {};
     vi.clearAllMocks();
   });
 
