@@ -17,6 +17,7 @@ const STORAGE_KEY = 'translationDiagnostics.v1';
 const MAX_EVENTS = 1000;
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 let writeQueue: Promise<void> = Promise.resolve();
+const pendingEvents: TranslationDiagnosticEvent[] = [];
 
 export function createTranslationRunId(): string {
   try {
@@ -58,7 +59,12 @@ export async function recordTranslationDiagnostic(
     at: new Date().toISOString(),
     details: safeDetails(event.details),
   };
+  pendingEvents.push(entry);
   writeQueue = writeQueue.then(async () => {
+    // Calls made in the same turn are coalesced into one storage read/write.
+    // The queued follow-up callbacks drain events that arrive while a flush is in flight.
+    const batch = pendingEvents.splice(0);
+    if (!batch.length) return;
     try {
       const stored = await browser.storage.local.get(STORAGE_KEY);
       const previous = Array.isArray(stored[STORAGE_KEY])
@@ -68,7 +74,7 @@ export async function recordTranslationDiagnostic(
       const retained = previous.filter((item) =>
         item && typeof item.at === 'string' && Date.parse(item.at) >= cutoff,
       );
-      retained.push(entry);
+      retained.push(...batch);
       await browser.storage.local.set({ [STORAGE_KEY]: retained.slice(-MAX_EVENTS) });
     } catch {
       // Diagnostics are best-effort and must never affect translation execution.

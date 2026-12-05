@@ -40,6 +40,16 @@ describe('translation diagnostics', () => {
     expect(JSON.stringify(events)).not.toContain('private');
   });
 
+  it('coalesces events produced in the same turn into one storage write', async () => {
+    await Promise.all([
+      recordTranslationDiagnostic({ runId: 'batch-run', surface: 'pdf', stage: 'chunk-a', status: 'completed' }),
+      recordTranslationDiagnostic({ runId: 'batch-run', surface: 'pdf', stage: 'chunk-b', status: 'completed' }),
+      recordTranslationDiagnostic({ runId: 'batch-run', surface: 'pdf', stage: 'chunk-c', status: 'warning' }),
+    ]);
+    expect(await readTranslationDiagnostics()).toHaveLength(3);
+    expect(storage.set).toHaveBeenCalledTimes(1);
+  });
+
   it('does not let diagnostic storage failures affect translation callers', async () => {
     storage.set.mockRejectedValueOnce(new Error('storage quota exceeded'));
     await expect(recordTranslationDiagnostic({
