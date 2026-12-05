@@ -122,6 +122,45 @@
         </div>
       </div>
 
+      <section class="comparison-prompt-settings">
+        <h4>本次对比 Prompt</h4>
+        <p class="muted small">公共指令默认对 A/B/C 生效；模型专属指令只追加到对应模型。User Prompt 模板可用 {{CONTENT}} 插入完整任务输入。留空则沿用项目当前模板。修改后保存，后续对比生效。</p>
+        <label>
+          <strong>公共 System Prompt 附加指令</strong>
+          <textarea v-model="comparisonPrompts.sharedSystemPromptAppendix" rows="4" spellcheck="false"
+            placeholder="对三个模型统一追加的翻译要求；不要覆盖系统输出契约。" />
+        </label>
+        <label>
+          <strong>公共 User Prompt 模板（可选）</strong>
+          <textarea v-model="comparisonPrompts.sharedUserPromptTemplate" rows="3" spellcheck="false"
+            placeholder="留空沿用项目模板；或使用 {{CONTENT}} 占位符。" />
+        </label>
+        <details>
+          <summary>模型 A/B/C 独立 Prompt</summary>
+          <div class="comparison-prompt-model">
+            <strong>模型 A</strong>
+            <label>System Prompt 附加指令<textarea v-model="comparisonPrompts.modelA.systemPromptAppendix" rows="3" spellcheck="false" /></label>
+            <label>User Prompt 模板<textarea v-model="comparisonPrompts.modelA.userPromptTemplate" rows="3" spellcheck="false" placeholder="留空继承公共模板" /></label>
+          </div>
+          <div class="comparison-prompt-model">
+            <strong>模型 B</strong>
+            <label>System Prompt 附加指令<textarea v-model="comparisonPrompts.modelB.systemPromptAppendix" rows="3" spellcheck="false" /></label>
+            <label>User Prompt 模板<textarea v-model="comparisonPrompts.modelB.userPromptTemplate" rows="3" spellcheck="false" placeholder="留空继承公共模板" /></label>
+          </div>
+          <div class="comparison-prompt-model">
+            <strong>模型 C</strong>
+            <label>System Prompt 附加指令<textarea v-model="comparisonPrompts.modelC.systemPromptAppendix" rows="3" spellcheck="false" /></label>
+            <label>User Prompt 模板<textarea v-model="comparisonPrompts.modelC.userPromptTemplate" rows="3" spellcheck="false" placeholder="留空继承公共模板" /></label>
+          </div>
+        </details>
+        <div class="comparison-prompt-actions">
+          <button class="btn" type="button" :disabled="promptSaving" @click="saveComparisonPrompts">
+            {{ promptSaving ? '保存中…' : '保存 Prompt 配置' }}
+          </button>
+          <span class="muted small">{{ promptSaveMessage }}</span>
+        </div>
+      </section>
+
       <div class="comparison-actions">
         <label class="comparison-scope">对比范围
           <select v-model="scopeKey">
@@ -224,11 +263,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { workspaceApi } from './documentWorkspaceClient';
 import type { DocumentReaderPage } from '@/entrypoints/utils/document/pagination';
 import { buildComparisonScopes, buildModelOptions, CURRENT_PAGE_SCOPE_KEY } from './modelComparisonOptions';
+import { getConfig, setConfig, type DocumentModelComparisonPrompts } from '@/entrypoints/utils/config';
 
 type Provider = 'workbuddy' | 'opencode';
 type ThinkingMode = 'disabled' | 'adaptive' | 'enabled';
 type Effort = 'low' | 'medium' | 'high' | 'xhigh';
-type ModelChoice = { provider: Provider; model: string; thinkingMode: ThinkingMode; effort: Effort };
+type ModelChoice = { provider: Provider; model: string; thinkingMode: ThinkingMode; effort: Effort; systemPromptAppendix?: string; userPromptTemplate?: string };
 type ModelResult = {
   provider: Provider; requestedModel: string; effectiveModel?: string;
   thinkingMode?: ThinkingMode; effort?: Effort; status: string;
@@ -263,6 +303,29 @@ const modelA = ref<ModelChoice>({ provider: 'workbuddy', model: 'auto', thinking
 const modelB = ref<ModelChoice>({ provider: 'workbuddy', model: 'auto', thinkingMode: 'enabled', effort: 'low' });
 const modelC = ref<ModelChoice>({ provider: 'workbuddy', model: 'auto', thinkingMode: 'enabled', effort: 'low' });
 const thirdModelEnabled = ref(true);
+const emptyModelPrompt = () => ({ systemPromptAppendix: '', userPromptTemplate: '' });
+const comparisonPrompts = ref<DocumentModelComparisonPrompts>({
+  sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
+  modelA: emptyModelPrompt(), modelB: emptyModelPrompt(), modelC: emptyModelPrompt(),
+});
+const promptSaving = ref(false);
+const promptSaveMessage = ref('');
+async function loadComparisonPrompts() {
+  const config = await getConfig();
+  comparisonPrompts.value = JSON.parse(JSON.stringify(config.documentModelComparisonPrompts));
+}
+async function saveComparisonPrompts() {
+  promptSaving.value = true;
+  promptSaveMessage.value = '';
+  try {
+    await setConfig({ documentModelComparisonPrompts: JSON.parse(JSON.stringify(comparisonPrompts.value)) });
+    promptSaveMessage.value = 'Prompt 配置已保存';
+  } catch (cause) {
+    promptSaveMessage.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    promptSaving.value = false;
+  }
+}
 const modelOptions = ref<string[]>(['auto']);
 const scopeKey = ref<string>(CURRENT_PAGE_SCOPE_KEY);
 const history = ref<ComparisonRecord[]>([]);
@@ -271,9 +334,22 @@ const activeComparison = ref<ComparisonRecord | null>(null);
 const loading = ref(false);
 const error = ref('');
 let pollHandle: ReturnType<typeof setInterval> | null = null;
-const activeModelChoices = computed(() => [
-  modelA.value, modelB.value, ...(thirdModelEnabled.value ? [modelC.value] : []),
-]);
+const activeModelChoices = computed(() => {
+  const withPrompt = (choice: ModelChoice, key: 'modelA' | 'modelB' | 'modelC') => ({
+    ...choice,
+    systemPromptAppendix: [
+      comparisonPrompts.value.sharedSystemPromptAppendix,
+      comparisonPrompts.value[key].systemPromptAppendix,
+    ].map((value) => value.trim()).filter(Boolean).join('\\n\\n'),
+    userPromptTemplate: comparisonPrompts.value[key].userPromptTemplate.trim()
+      || comparisonPrompts.value.sharedUserPromptTemplate.trim(),
+  });
+  return [
+    withPrompt(modelA.value, 'modelA'),
+    withPrompt(modelB.value, 'modelB'),
+    ...(thirdModelEnabled.value ? [withPrompt(modelC.value, 'modelC')] : []),
+  ];
+});
 const modelsValid = computed(() => {
   const choices = activeModelChoices.value;
   if (choices.some((choice) => !choice.model.trim())) return false;
@@ -455,6 +531,7 @@ watch(() => props.projectId, () => {
 onMounted(() => {
   void loadHistory();
   void loadModelOptions();
+  void loadComparisonPrompts().catch((cause) => { error.value = cause instanceof Error ? cause.message : String(cause); });
 });
 onBeforeUnmount(stopPolling);
 </script>
@@ -463,6 +540,12 @@ onBeforeUnmount(stopPolling);
 .model-comparison { display: grid; gap: 16px; }
 .comparison-heading, .comparison-actions, .comparison-result-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .comparison-models { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.comparison-prompt-settings { display: grid; gap: 10px; border: 1px solid var(--border-color, #ddd); border-radius: 10px; padding: 14px; }
+.comparison-prompt-settings > label, .comparison-prompt-model label { display: grid; gap: 6px; }
+.comparison-prompt-settings textarea { width: 100%; min-width: 0; resize: vertical; }
+.comparison-prompt-settings details { display: grid; gap: 10px; }
+.comparison-prompt-model { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border-color, #ddd); }
+.comparison-prompt-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .comparison-model { min-width: 0; border: 1px solid var(--border-color, #ddd); border-radius: 10px; padding: 16px; display: grid; align-content: start; gap: 10px; }
 .comparison-model label, .comparison-history, .comparison-scope { display: grid; gap: 6px; }
 .comparison-model input:not([type="checkbox"]), .comparison-model select, .comparison-history select, .comparison-scope select { width: 100%; min-width: 0; }
