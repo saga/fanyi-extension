@@ -153,6 +153,8 @@
           <span>{{ formatDate(activeComparison.createdAt) }}</span>
           <span>原文版本 {{ activeComparison.sourceRevisionId }}</span>
           <span v-if="activeComparison.contextHash">预处理上下文 {{ activeComparison.contextHash.slice(0, 12) }} · {{ activeComparison.contextChars }} 字符</span>
+          <span>并发数 {{ activeComparison.concurrency || '—' }} · 总耗时 {{ formatDuration(activeComparison.durationMs) }}</span>
+          <span>开始 {{ activeComparison.startedAt ? formatDate(activeComparison.startedAt) : '—' }} · 结束 {{ activeComparison.finishedAt ? formatDate(activeComparison.finishedAt) : '执行中' }}</span>
         </div>
 
         <div class="comparison-model-statuses">
@@ -160,7 +162,25 @@
             <strong>{{ entry.label }}</strong>
             <span>{{ entry.value?.provider }} / {{ entry.value?.requestedModel }}</span>
             <small>思考：{{ thinkingLabel(entry.value?.thinkingMode) }} · 推理：{{ effortLabel(entry.value?.effort) }}</small>
+            <small>耗时：{{ formatDuration(entry.value?.durationMs) }} · Agent 轮数：{{ entry.value?.agentTurns ?? '未返回' }} · 调用：{{ entry.value?.modelCallCount ?? '—' }} 次</small>
+            <small>Token：输入 {{ formatTokens(entry.value?.usageSummary?.totalInputTokens ?? entry.value?.usage?.inputTokens) }} · 输出 {{ formatTokens(entry.value?.usageSummary?.outputTokens ?? entry.value?.usage?.outputTokens) }} · 合计 {{ formatTokens(entry.value?.usageSummary?.totalTokens) }}</small>
             <em :class="'status-' + entry.value?.status">{{ statusLabel(entry.value?.status) }}</em>
+            <details v-if="entry.value" class="comparison-telemetry">
+              <summary>内部调用明细</summary>
+              <dl>
+                <dt>Session</dt><dd>{{ entry.value.sessionFresh === true ? 'Fresh（独立会话）' : '未确认' }} · {{ entry.value.sessionMode || '—' }}</dd>
+                <dt>Session ID</dt><dd>{{ entry.value.sessionId || 'Provider 未提供' }}</dd>
+                <dt>Session Scope</dt><dd>{{ entry.value.sessionScope || '—' }}</dd>
+                <dt>Request ID</dt><dd>{{ entry.value.requestId || '—' }}</dd>
+                <dt>缓存读取 / 写入</dt><dd>{{ formatTokens(entry.value.usageSummary?.cacheReadTokens ?? entry.value.usage?.cacheReadTokens) }} / {{ formatTokens(entry.value.usageSummary?.cacheCreationTokens ?? entry.value.usage?.cacheCreationTokens) }}</dd>
+                <dt>重试次数</dt><dd>{{ entry.value.retryCount ?? '—' }}</dd>
+                <dt>System / User Prompt</dt><dd>{{ formatTokens(entry.value.promptMetrics?.systemPromptChars) }} / {{ formatTokens(entry.value.promptMetrics?.userPromptChars) }} 字符</dd>
+                <dt>Schema / 原文</dt><dd>{{ formatTokens(entry.value.promptMetrics?.schemaChars) }} / {{ formatTokens(entry.value.promptMetrics?.sourceChars) }} 字符</dd>
+                <dt>前文片段 / 上下文</dt><dd>{{ entry.value.promptMetrics?.precedingSegmentCount ?? '—' }} 段 / {{ formatTokens(entry.value.promptMetrics?.contextChars) }} 字符</dd>
+                <dt>Prompt 指纹</dt><dd>{{ entry.value.promptMetrics?.fingerprint || '—' }}</dd>
+                <dt>开始 / 结束</dt><dd>{{ entry.value.startedAt ? formatDate(entry.value.startedAt) : '—' }} / {{ entry.value.finishedAt ? formatDate(entry.value.finishedAt) : '—' }}</dd>
+              </dl>
+            </details>
             <p v-if="entry.value?.error" class="comparison-error">{{ entry.value.error }}</p>
           </div>
         </div>
@@ -210,13 +230,21 @@ type ModelResult = {
   provider: Provider; requestedModel: string; effectiveModel?: string;
   thinkingMode?: ThinkingMode; effort?: Effort; status: string;
   translations?: Record<string, string>; missingSegmentIds?: string[];
-  error?: string | null; usage?: unknown;
+  error?: string | null;
+  usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheCreationTokens?: number; totalInputTokens?: number; totalTokens?: number; numTurns?: number } | null;
+  usageSummary?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheCreationTokens?: number; totalInputTokens?: number; totalTokens?: number; numTurns?: number } | null;
+  modelCallCount?: number; agentTurns?: number | null; retryCount?: number;
+  durationMs?: number; startedAt?: string; finishedAt?: string;
+  requestId?: string; sessionScope?: string; sessionId?: string | null;
+  sessionFresh?: boolean; sessionMode?: string;
+  promptMetrics?: { systemPromptChars?: number; userPromptChars?: number; schemaChars?: number; sourceChars?: number; precedingSegmentCount?: number; contextChars?: number; fingerprint?: string };
 };
 type ComparisonRecord = {
   comparisonId: string; sourceRevisionId: string; segmentIds: string[];
   source: Array<{ id: string; text: string }>;
   modelA: ModelResult; modelB: ModelResult; modelC?: ModelResult | null;
   createdAt: string; contextHash?: string | null; contextChars?: number;
+  startedAt?: string | null; finishedAt?: string | null; durationMs?: number | null; concurrency?: number;
 };
 const props = defineProps<{
   projectId?: string;
@@ -261,6 +289,16 @@ const running = computed(() => isInProgress(activeComparison.value?.modelA?.stat
   isInProgress(activeComparison.value?.modelC?.status));
 const endpoint = computed(() => '/api/documents/projects/' + encodeURIComponent(props.projectId || '') + '/model-comparisons');
 function formatDate(value: string) { return value ? new Date(value).toLocaleString() : ''; }
+function formatTokens(value: unknown) {
+  const number = Number(value);
+  return value == null || !Number.isFinite(number) ? '未提供' : Math.max(0, Math.round(number)).toLocaleString();
+}
+function formatDuration(value: unknown) {
+  const ms = Number(value);
+  if (value == null || !Number.isFinite(ms)) return '未完成/未提供';
+  if (ms < 1000) return Math.round(ms) + ' ms';
+  return (ms / 1000).toFixed(1) + ' s';
+}
 function statusLabel(value?: string) {
   return value === 'completed' ? '完成' : value === 'partial' ? '部分完成' : value === 'failed' ? '失败' : value === 'running' ? '执行中' : value === 'off' ? '关闭' : '等待中';
 }
@@ -418,6 +456,11 @@ onBeforeUnmount(stopPolling);
 .comparison-model-status span, .comparison-model-status small, .comparison-result-meta { color: var(--muted-color, #777); font-size: 13px; overflow-wrap: anywhere; }
 .comparison-model-status em { font-size: 13px; font-style: normal; }
 .comparison-model-status p { margin: 0; }
+.comparison-telemetry { margin-top: 4px; font-size: 12px; }
+.comparison-telemetry summary { cursor: pointer; color: var(--muted-color, #777); }
+.comparison-telemetry dl { display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 4px 8px; margin: 8px 0 0; }
+.comparison-telemetry dt { color: var(--muted-color, #777); }
+.comparison-telemetry dd { margin: 0; overflow-wrap: anywhere; }
 .comparison-segments { display: grid; gap: 16px; }
 .comparison-segment { border: 1px solid var(--border-color, #ddd); border-radius: 10px; overflow: hidden; }
 .comparison-segment-heading { padding: 10px 14px; font-weight: 600; background: var(--panel-secondary, rgba(127,127,127,.08)); }
