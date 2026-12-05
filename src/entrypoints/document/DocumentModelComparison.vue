@@ -170,7 +170,7 @@
           </select>
         </label>
         <span class="muted small">本次范围：{{ comparisonSegments.length }} 个原文片段 · {{ activeModelChoices.length }} 个模型</span>
-        <button class="btn primary" type="button" :disabled="running || loading || !scopeValid || !modelsValid" @click="startComparison">
+        <button class="btn primary" type="button" :disabled="running || loading || !promptConfigLoaded || !scopeValid || !modelsValid" @click="startComparison">
           {{ running ? activeModelChoices.length + ' 个模型执行中…' : '翻译所选范围并对比' }}
         </button>
       </div>
@@ -312,10 +312,12 @@ const comparisonPrompts = ref<DocumentModelComparisonPrompts>({
   modelA: emptyModelPrompt(), modelB: emptyModelPrompt(), modelC: emptyModelPrompt(),
 });
 const promptSaving = ref(false);
+const promptConfigLoaded = ref(false);
 const promptSaveMessage = ref('');
 async function loadComparisonPrompts() {
   const config = await getConfig();
   comparisonPrompts.value = JSON.parse(JSON.stringify(config.documentModelComparisonPrompts));
+  promptConfigLoaded.value = true;
 }
 async function saveComparisonPrompts() {
   promptSaving.value = true;
