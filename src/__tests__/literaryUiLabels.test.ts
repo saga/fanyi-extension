@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // 长篇翻译与网页翻译必须在 UI 上明确分开：入口、页面标题、设置文案都使用「文学」。
-// 服务端 local-agent-service 的错误文案（如「找不到文档项目或项目已归档」）不是本扩展的
+// 服务端 literature-service 的错误文案（如「找不到文档项目或项目已归档」）不是本扩展的
 // UI 文案，不在此约束内。
 const repoRoot = process.cwd();
 const read = (relative: string): string =>

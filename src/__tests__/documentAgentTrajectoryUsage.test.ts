@@ -1,7 +1,7 @@
 /**
  * Agent 轨迹的 token 消耗展示（model.usage / run.finished）。
  *
- * 回归背景：本机 Agent 服务的每次模型调用现在都会发一条 `model.usage` 事件，
+ * 回归背景：Literature Service的每次模型调用现在都会发一条 `model.usage` 事件，
  * run.finished / run.failed 带累计 usage。轨迹里要能一眼看到「每轮花了多少 token、
  * 整个运行一共花了多少」，并且历史事件没有 usage 字段时不能渲染出 0。
  */

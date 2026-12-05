@@ -214,7 +214,7 @@ async function saveConfigFromPanel(panel: HTMLElement, isMobile: boolean): Promi
   const apiKey = (panel.querySelector('.fanyi-api-input') as HTMLInputElement).value.trim();
   const useServerCheckbox = panel.querySelector('.fanyi-use-server') as HTMLInputElement | null;
   const existingConfig = await getConfig();
-  // 本机 Provider 是强制优先级；页面内旧设置面板不能把流量重新切回远程服务。
+  // Literature Service Provider 是强制优先级；页面内旧设置面板不能把流量重新切回远程服务。
   const useServer = !existingConfig.useLocalAgent && (useServerCheckbox?.checked ?? false);
   const providerSelect = panel.querySelector('.fanyi-provider') as HTMLSelectElement | null;
   const provider = (providerSelect?.value || 'deepseek') as Config['provider'];

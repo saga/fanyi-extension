@@ -88,7 +88,7 @@ export interface TranslateChunkMessage {
   voiceContext?: unknown;
   /** 少量相邻原文，只用于指代/对白轮次消歧；不属于本次译文输出范围。 */
   precedingSegments?: Array<{ id: string; text: string; contextPath?: string }>;
-  /** 稳定的文档指纹；仅传给本机 Agent，用于隔离不同文档的 SDK Session。 */
+  /** 稳定的文档指纹；仅传给Literature Service，用于隔离不同文档的 SDK Session。 */
   documentSessionId?: string;
   /** Separate model/thinking/effort profile for each CodeBuddy document task. */
   codeBuddyTaskProfiles?: Config['documentCodeBuddyTaskProfiles'];

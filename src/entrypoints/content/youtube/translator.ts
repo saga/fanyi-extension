@@ -201,9 +201,9 @@ export async function translateBatch(
         endpoint, status: response.status, provider, requestId, responseBody: responseText.slice(0, 2000),
       });
       throw new Error(
-        '本机 Agent 字幕翻译失败：HTTP ' + response.status + ' - ' + message +
+        'Literature Service 字幕翻译失败：HTTP ' + response.status + ' - ' + message +
         (provider ? ' (provider: ' + provider + ')' : '') +
-        (requestId ? ' (本机 request ID: ' + requestId + ')' : '') +
+        (requestId ? ' (Literature Service request ID: ' + requestId + ')' : '') +
         '。当前为强制本机模式，不会回退到远程 API。',
       );
     }
@@ -216,7 +216,7 @@ export async function translateBatch(
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(useLocalAgent
-      ? '本机 Agent 字幕翻译返回了非 JSON 响应：' + detail
+      ? 'Literature Service 字幕翻译返回了非 JSON 响应：' + detail
       : 'DeepSeek 返回了无效响应：响应体不是合法 JSON');
   }
   const content = data?.choices?.[0]?.message?.content;
@@ -226,7 +226,7 @@ export async function translateBatch(
       { endpoint, responsePreview: JSON.stringify(data).substring(0, 1000) },
     );
     throw new Error(useLocalAgent
-      ? '本机 Agent 字幕翻译返回了无效响应：缺少 choices[0].message.content'
+      ? 'Literature Service 字幕翻译返回了无效响应：缺少 choices[0].message.content'
       : 'DeepSeek 返回了无效响应: 缺少 choices[0].message.content');
   }
 
@@ -253,7 +253,7 @@ export async function translateBatch(
       );
       if (useLocalAgent) {
         throw new Error(
-          '本机 Agent 字幕翻译返回了无效 JSON；检查本机服务终端中对应请求 ID 的日志后重试。响应预览：' +
+          'Literature Service 字幕翻译返回了无效 JSON；检查本机服务终端中对应请求 ID 的日志后重试。响应预览：' +
           cleaned.substring(0, 300),
         );
       }

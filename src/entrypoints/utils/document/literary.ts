@@ -987,7 +987,7 @@ export function autoConfirmLiteraryMemory(
     });
 
   // Do not trust a model-claimed quote or segment ID. Activate only when a supplied source segment
-  // with that stable ID contains the quoted evidence. The Local Agent service repeats this check
+  // with that stable ID contains the quoted evidence. The Literature Service repeats this check
   // against its immutable current source revision before persisting the memory.
   for (const entity of memory.entities) {
     if (!entity.source || !entity.target) continue;

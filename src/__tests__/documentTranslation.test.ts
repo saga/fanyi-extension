@@ -67,7 +67,7 @@ describe('文档翻译服务端模式', () => {
       useLocalAgent: false,
     });
     expect(state.value.running).toBe(false);
-    expect(state.value.error).toContain('启用本机 Local Agent');
+    expect(state.value.error).toContain('启用 Literature Service');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
   });

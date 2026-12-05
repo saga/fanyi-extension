@@ -60,7 +60,7 @@ describe('YouTube captions with the local Agent provider', () => {
       status: 502,
       text: async () => JSON.stringify({
         error: {
-          message: '本机 Agent 返回内容不是有效 JSON',
+          message: 'Literature Service 返回内容不是有效 JSON',
           type: 'local_agent_error',
           request_id: 'yt-local-req-502',
           provider: 'opencode',
@@ -69,7 +69,7 @@ describe('YouTube captions with the local Agent provider', () => {
     });
 
     await expect(translateBatch('', [{ id: 'caption-1', text: 'Hello' }]))
-      .rejects.toThrow(/本机 Agent 字幕翻译失败：HTTP 502.*yt-local-req-502.*不会回退到远程 API/);
+      .rejects.toThrow(/Literature Service 字幕翻译失败：HTTP 502.*yt-local-req-502.*不会回退到远程 API/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe('http://127.0.0.1:8789/v1/chat/completions');
   });
@@ -84,7 +84,7 @@ describe('YouTube captions with the local Agent provider', () => {
     });
 
     await expect(translateBatch('', [{ id: 'caption-1', text: 'Hello' }]))
-      .rejects.toThrow(/本机 Agent 字幕翻译返回了无效 JSON/);
+      .rejects.toThrow(/Literature Service 字幕翻译返回了无效 JSON/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe('http://127.0.0.1:8789/v1/chat/completions');
   });

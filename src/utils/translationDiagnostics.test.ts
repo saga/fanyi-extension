@@ -63,7 +63,7 @@ describe('translation diagnostics', () => {
   });
 
   it('re-sanitizes legacy stored events when exporting', async () => {
-    storage.state.data.translationDiagnostics.v1 = [{
+    storage.state.data['translationDiagnostics.v1'] = [{
       id: 'legacy-event', runId: 'legacy-run', at: new Date().toISOString(),
       surface: 'web', stage: 'legacy', status: 'completed', details: {
         provider: 'deepseek', responseBody: 'private response', url: 'https://private.test',
@@ -77,7 +77,7 @@ describe('translation diagnostics', () => {
   });
 
   it('excludes expired events from the export', async () => {
-    storage.state.data.translationDiagnostics.v1 = [{
+    storage.state.data['translationDiagnostics.v1'] = [{
       id: 'expired-event', runId: 'old-run',
       at: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
       surface: 'web', stage: 'legacy', status: 'completed', details: { provider: 'deepseek' },

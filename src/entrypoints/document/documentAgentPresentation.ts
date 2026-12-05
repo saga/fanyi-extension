@@ -118,7 +118,7 @@ export function pickInitialRun(runs: unknown): Record<string, any> | null {
 
 const ERROR_COPY: Array<[RegExp, string]> = [
   [/拒绝结束采纳事务|待处理或执行中的片段/, '还有段落没翻完，这批结果暂时不能保存。先恢复运行，再保存。'],
-  [/服务重启中断了这次运行/, '本机服务重启，这次运行被中断了。'],
+  [/服务重启中断了这次运行/, 'Literature Service 重启，这次运行被中断了。'],
   [/模型未返回完整的片段集合/, '模型这次返回的片段不全，已自动重试过，仍有片段没拿到译文。'],
   [/Workbuddy 调用超时|调用超时/, '模型调用超时，可以重试这一段。'],
 ];

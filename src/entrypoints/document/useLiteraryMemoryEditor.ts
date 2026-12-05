@@ -32,7 +32,7 @@ export interface LiteraryMemoryEditorDeps {
 /**
  * 人物、实体、关系与声音画像的编辑状态。
  *
- * Local Agent 模式下所有写操作只提交本机 workspace 的 memory revision；
+ * Literature Service 模式下所有写操作只提交Literature Service workspace 的 memory revision；
  * 扩展中的响应式对象仅作为当前页面的编辑投影，不进行业务数据持久化。
  */
 export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
@@ -552,7 +552,7 @@ export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
         try {
           await persistLiteraryMemoryToWorkspace();
         } catch (error) {
-          persistenceMessage.value += '；但同步到本机 workspace 失败：' + (error instanceof Error ? error.message : String(error));
+          persistenceMessage.value += '；但同步到Literature Service workspace 失败：' + (error instanceof Error ? error.message : String(error));
         }
       }
     } else {
@@ -664,7 +664,7 @@ export function useLiteraryMemoryEditor(deps: LiteraryMemoryEditorDeps) {
     await awaitLiteraryMemoryWrites();
     const config = readerConfig.value || await getConfig();
     readerConfig.value = config;
-    if (!config.documentUseLocalAgent) throw new Error('请先启用本机 Agent。');
+    if (!config.documentUseLocalAgent) throw new Error('请先启用Literature Service。');
     let project = workspaceProject.value;
     if (!project?.projectId) {
       await deps.ensureWorkspace();

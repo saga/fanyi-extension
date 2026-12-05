@@ -1,7 +1,7 @@
 /**
  * Legacy IndexedDB reader store for the non-Local-Agent compatibility path only.
  *
- * Local Agent document workflows must not call this module for reads or writes. Their source,
+ * Literature Service document workflows must not call this module for reads or writes. Their source,
  * translations, LiteraryMemory, Context Graph and reader-session pointer are owned by the service.
  * The remaining IndexedDB path exists only to avoid silently breaking the separate legacy mode.
  */
