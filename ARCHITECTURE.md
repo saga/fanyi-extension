@@ -807,7 +807,14 @@ handleFullTranslation()
 - `[Background][ChunkTrace] OUTPUT`: outputBlocks、outputIds、missingInResponse
 - `[ContentScript][ChunkTrace]`: chunk 级别的 input/output/missing 对比
 
-### 11.3 Client Translation Diagnostics
+### 11.2 SessionSummary
+
+翻译完成后的会话级统计：
+```
+total=12 fullyOk=10 neededRetry=1(recovered=2,stillMissing=0) hardFailed=1 429-rate-limit=1
+```
+
+### 11.2 Client Translation Diagnostics
 
 客户端诊断存储在扩展本地 storage 的独立键 `translationDiagnostics.v1` 中，不与翻译缓存、文档快照或 Literature Service 数据混用。
 
@@ -819,13 +826,6 @@ handleFullTranslation()
 - 诊断存储失败不影响翻译；清除诊断不触碰缓存、项目数据和服务端历史。
 
 客户端 client run ID 目前仅用于扩展侧事件关联，不修改服务端请求协议；服务端 requestId/Run ID 仍由 Literature Service 自己产生和管理。
-
-### 11.2 SessionSummary
-
-翻译完成后的会话级统计：
-```
-total=12 fullyOk=10 neededRetry=1(recovered=2,stillMissing=0) hardFailed=1 429-rate-limit=1
-```
 
 ### 11.3 StreamTrace
 

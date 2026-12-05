@@ -317,6 +317,8 @@ export async function translateChunksViaBackground(
 
   const tasks = chunks.map((chunk) =>
     async () => {
+      const chunkStartedAt = Date.now();
+      const translatedBefore = translatedIds.size;
       await translateChunkPayload(
         chunk,
         /* isRetry */ false,
@@ -356,6 +358,7 @@ export async function translateChunksViaBackground(
           clientRunId,
         },
       );
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'chunk', status: translatedIds.size > translatedBefore ? 'completed' : 'warning', durationMs: Date.now() - chunkStartedAt, details: { chunkId: chunk.id, inputCount: chunk.blocks.length, translatedDelta: translatedIds.size - translatedBefore } });
       completedCount++;
       onProgress?.(completedCount, chunks.length);
     },
@@ -394,7 +397,7 @@ export async function translateChunksViaBackground(
     `fullyOk=${stats.fullyOk} ` +
     `neededRetry=${stats.neededRetry}(recovered=${stats.neededRetryRecovered},stillMissing=${stats.neededRetryStillMissing}) ` +
     `hardFailed=${stats.hardFailed}${errorCatStr}` +
-    (stats.firstErrorMsg ? ` firstError="${stats.firstErrorMsg.substring(0, 100)}"` : '') +
+    (stats.firstErrorMsg ? ` firstErrorCategory=${categorizeError(stats.firstErrorMsg)}` : '') +
     ` wallMs=${Date.now() - runStartedAt} warmupSkipped=${skipWarmup} clientRunId=${clientRunId}`, 
   );
   void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'translate', status: hasFailure ? 'warning' : 'completed', durationMs: Date.now() - runStartedAt, details: { chunkCount: chunks.length, blockCount: chunks.reduce((sum, chunk) => sum + chunk.blocks.length, 0), translatedCount: translatedIds.size, fullyOk: stats.fullyOk, neededRetry: stats.neededRetry, recoveredCount: stats.neededRetryRecovered, stillMissingCount: stats.neededRetryStillMissing, hardFailed: stats.hardFailed, warmupSkipped: skipWarmup } });

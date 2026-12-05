@@ -44,7 +44,11 @@ Chrome：需要自己build
 
 Popup 的“其它”区域提供“导出诊断”。导出内容是最近 14 天、最多 1000 条的结构化 JSON 事件，覆盖网页分块、PDF 提取/翻译/回填和文档 Run。记录 client run ID、阶段耗时、段落/批次数、重试与失败类别；不会收集原文、译文、Prompt、请求正文、Cookie、API Key 或 Authorization。诊断写入失败不会影响翻译。该导出仅包含扩展客户端事件，不等同于 Literature Service 的服务端 Run/模型遥测。
 
-## 对话执行后端（独立配置）\n\n侧栏顶部可以独立选择 Vocal Saga 远端服务、Workbuddy 或 OpenCode，并配置模型、思考模式、思考强度。Workbuddy/OpenCode 的 Agent Skills 从 `vocal-saga/literature-service/skills` 服务端目录加载；扩展只保存 Skill ID。对话路由不受网页翻译/文档翻译 Provider 开关影响。\n\n## 本机 Workbuddy / OpenCode Provider（可选）
+## 对话执行后端（独立配置）
+
+侧栏顶部可以独立选择 Vocal Saga 远端服务、Workbuddy 或 OpenCode，并配置模型、思考模式、思考强度。Workbuddy/OpenCode 的 Agent Skills 从 `vocal-saga/literature-service/skills` 服务端目录加载；扩展只保存 Skill ID。对话路由不受网页翻译/文档翻译 Provider 开关影响。
+
+## 本机 Workbuddy / OpenCode Provider（可选）
 
 网页/文档翻译的本机 Provider 与网页侧栏对话是两套独立路由。翻译是否使用本机 Workbuddy/OpenCode 仍由原有翻译设置决定；侧栏对话可单独选择 Vocal Saga 远端服务、Workbuddy 或 OpenCode。远端对话调用 Vocal Saga Cloud 的 `/api/v1/chat/completions`；本地对话调用 `literature-service` 的独立 `/api/agent/chat`，并从服务端 `/api/agent/skills` 读取可选 Agent Skills。普通网页对话不进入文档翻译 Pipeline。
 
