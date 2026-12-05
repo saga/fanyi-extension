@@ -7,6 +7,21 @@
       </div>
     </header>
 
+    <!-- 项目已有配置与当前界面不一致：必须二选一，绝不静默 load back / overwrite。 -->
+    <section v-if="configMismatch" class="panel config-mismatch-notice" role="alertdialog" aria-label="项目配置冲突">
+      <strong>文档项目配置与当前界面不一致</strong>
+      <p class="muted small">
+        {{ configMismatch.projectTitle || configMismatch.projectId }} 保存的模型及其他配置与当前界面不同；本次运行必须使用其中一份，不能静默混用。
+      </p>
+      <ul class="config-mismatch-list">
+        <li v-for="difference in configMismatch.differences" :key="difference">{{ difference }}</li>
+      </ul>
+      <div class="config-mismatch-actions">
+        <button class="btn primary" @click="resolveConfigMismatch('load')">载入项目配置</button>
+        <button class="btn ghost" @click="resolveConfigMismatch('overwrite')">用当前界面配置覆盖</button>
+      </div>
+    </section>
+
     <!-- Literature Service 模式的恢复入口来自本机服务；扩展不保存项目业务快照。 -->
     <section v-if="!doc && !parsing && (savedSessionSummary || localSessionSummary)" class="panel saved-session">
       <div class="saved-session-copy">
@@ -1243,6 +1258,11 @@ import {
 } from '@/entrypoints/utils/document/sessionStore';
 import { useDocumentTranslation } from './useDocumentTranslation';
 import { buildLiteraryTranslationContextPrompt, createEmptyLiteraryMemory, refreshLiteraryExampleTargets, sanitizeLiteraryMemory, type LiteraryReviewFinding } from '@/entrypoints/utils/document/literary';
+import {
+  findProjectConfigDifferences,
+  projectPromptTaskProfiles,
+  type ProjectConfigMismatch,
+} from './projectConfigMismatch';
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragover = ref(false);
@@ -1264,6 +1284,8 @@ const reviewStrengthHint = computed(() =>
 );
 const currentPageIndex = ref(0);
 const readerConfig = ref<Config | null>(null);
+/** 打开项目时检测到「项目已存配置」与「当前 UI 配置」不一致；必须由用户二选一，不能静默覆盖。 */
+const configMismatch = ref<ProjectConfigMismatch | null>(null);
 /** 阅读页初译思考方式，直接读写同一份文学任务配置。 */
 const translationThinkingMode = computed(() =>
   readerConfig.value?.documentCodeBuddyTaskProfiles?.translation?.thinkingMode || 'enabled',
@@ -3026,9 +3048,37 @@ async function hydrateWorkspacePrompt(
   if (!isWorkspaceDocumentCurrent(expectedDocumentKey, expectedGeneration)) return;
   const prompt = response.prompts?.[0];
   if (!prompt) return;
+  const differences = findProjectConfigDifferences(prompt, readerConfig.value);
+  if (differences.length) {
+    // 项目自己存的配置和当前 UI 不一样：必须让用户选，既不静默 load back，也不静默覆盖。
+    configMismatch.value = {
+      projectId,
+      projectTitle: workspaceProject.value?.title || '',
+      documentKey: expectedDocumentKey,
+      generation: expectedGeneration,
+      baseUrl,
+      token,
+      prompt,
+      differences,
+    };
+    return;
+  }
+  await applyWorkspacePromptConfig(prompt, baseUrl, token, projectId, expectedDocumentKey, expectedGeneration);
+}
+
+/** 把服务端 Prompt 修订应用到 UI。只有用户明确选择「载入项目配置」或无差异时才调用。 */
+async function applyWorkspacePromptConfig(
+  prompt: any,
+  baseUrl: string,
+  token: string,
+  projectId: string,
+  expectedDocumentKey: string,
+  expectedGeneration: number,
+): Promise<void> {
   const promptConfig = prompt.config && typeof prompt.config === 'object' ? prompt.config : {};
   const strategy = promptConfig.translationStrategy && typeof promptConfig.translationStrategy === 'object'
     ? promptConfig.translationStrategy : {};
+  const savedProfiles = projectPromptTaskProfiles(prompt);
 
   suppressWorkspacePromptSync = true;
   try {
@@ -3049,6 +3099,9 @@ async function hydrateWorkspacePrompt(
         : readerConfig.value?.documentPromptStyle || 'default') as Config['documentPromptStyle'],
       documentLocalAgentProvider: promptConfig.provider === 'opencode' ? 'opencode' : 'workbuddy',
       documentLocalAgentModel: typeof promptConfig.model === 'string' ? promptConfig.model : 'auto',
+      // 任务级模型 / 思考 / 强度 / Cache 也在 Prompt 修订里；load back 时必须一起读回，
+      // 否则 UI 显示 hy4flash、服务端却跑 minimax，这类漂移不会再静默发生。
+      ...(savedProfiles ? { documentCodeBuddyTaskProfiles: savedProfiles } : {}),
       documentBatchMaxSegments: Number.isFinite(strategy.maxBatchSegments) ? strategy.maxBatchSegments : readerConfig.value?.documentBatchMaxSegments,
       documentBatchMaxSourceChars: Number.isFinite(strategy.maxBatchSourceChars) ? strategy.maxBatchSourceChars : readerConfig.value?.documentBatchMaxSourceChars,
       documentTranslationConcurrency: Number.isFinite(strategy.translationConcurrency) ? strategy.translationConcurrency : readerConfig.value?.documentTranslationConcurrency,
@@ -3089,6 +3142,35 @@ async function hydrateWorkspacePrompt(
           (error instanceof Error ? error.message : String(error));
       }
     }
+  } finally {
+    suppressWorkspacePromptSync = false;
+  }
+}
+
+/** 用户二选一：load back 项目配置，或用当前 UI 配置显式覆盖项目配置。 */
+async function resolveConfigMismatch(choice: 'load' | 'overwrite'): Promise<void> {
+  const pending = configMismatch.value;
+  if (!pending) return;
+  configMismatch.value = null;
+  if (!isWorkspaceDocumentCurrent(pending.documentKey, pending.generation)) return;
+  if (choice === 'load') {
+    await applyWorkspacePromptConfig(
+      pending.prompt, pending.baseUrl, pending.token, pending.projectId,
+      pending.documentKey, pending.generation,
+    );
+    persistenceMessage.value = '已载入本项目保存的配置；本次运行按项目配置执行。';
+    return;
+  }
+  suppressWorkspacePromptSync = true;
+  try {
+    await workspaceApi(
+      pending.baseUrl, pending.token,
+      '/api/documents/projects/' + encodeURIComponent(pending.projectId) + '/prompts',
+      { method: 'POST', body: JSON.stringify(workspacePromptInput()) },
+    );
+    persistenceMessage.value = '已用当前界面配置覆盖本项目配置；本次运行按界面配置执行。';
+  } catch (error) {
+    persistenceMessage.value = '用当前界面配置覆盖项目配置失败：' + (error instanceof Error ? error.message : String(error));
   } finally {
     suppressWorkspacePromptSync = false;
   }

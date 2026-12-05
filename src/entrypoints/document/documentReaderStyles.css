@@ -770,3 +770,9 @@
 .agent-trace-failure-related > strong { font-size: .8rem; }
 .agent-trace-failure-related p { margin: .35rem 0; color: var(--text, #344054); font-size: .76rem; line-height: 1.5; overflow-wrap: anywhere; }
 
+
+.config-mismatch-notice { border: 1px solid #f0b429; background: #fffaf0; }
+.config-mismatch-notice > strong { display: block; margin-bottom: .35rem; color: #7a4b00; }
+.config-mismatch-list { margin: .5rem 0 .75rem; padding-left: 1.2rem; color: var(--text, #344054); font-size: .8rem; line-height: 1.6; }
+.config-mismatch-list li { overflow-wrap: anywhere; }
+.config-mismatch-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
