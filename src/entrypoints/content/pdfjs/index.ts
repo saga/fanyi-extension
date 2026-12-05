@@ -957,7 +957,7 @@ export async function translatePdfJsViewer(
 
   let translations: Map<string, string>;
   const translateStartedAt = Date.now();
-  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'started', details: { chunks: chunks.length, paragraphs: translatable.length, route: config.useServerTranslation && !config.useLocalAgent ? 'server' : config.useLocalAgent ? 'local-agent' : 'extension-provider' } });
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'translate', status: 'started', details: { chunks: chunks.length, paragraphs: translatable.length, route: config.useServerTranslation && !config.useLocalAgent ? 'server' : config.useLocalAgent ? 'literature-service' : 'extension-provider' } });
   let cacheWarning: string | undefined;
   try {
     if (config.useServerTranslation && !config.useLocalAgent) {

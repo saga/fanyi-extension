@@ -1097,7 +1097,7 @@ export function useDocumentTranslation() {
     const runId = generation;
     activeClientRunId = createTranslationRunId();
     const runStartedAt = Date.now();
-    void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'run', status: 'started', details: { sourceSegments: segments.length, sourceLang: options.sourceLang, targetLang: options.targetLang, format: options.documentFormat || 'unknown', route: shouldUseRemoteDocumentTranslation(options) ? 'cloud-document-api' : options.useLocalAgent ? 'local-agent' : 'extension-provider' } });
+    void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'run', status: 'started', details: { sourceSegments: segments.length, sourceLang: options.sourceLang, targetLang: options.targetLang, format: options.documentFormat || 'unknown', route: shouldUseRemoteDocumentTranslation(options) ? 'cloud-document-api' : options.useLocalAgent ? 'literature-service' : 'extension-provider' } });
     const literaryEnabled = startsLiteraryBook;
     const literaryProfileEnabled = literaryEnabled || options.translationMode === 'literary';
     literaryStatus.value.enabled = literaryProfileEnabled;
