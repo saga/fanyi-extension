@@ -8,17 +8,19 @@
 
 ## Literature Service 文学小说 Prompt 的唯一来源（2026-12-05）
 
-本节与上面的网页翻译同步清单区分：网页翻译 Worker 仍需要自己的运行时代码；**EPUB/PDF 文学小说翻译的 Prompt 由 fanyi-extension 维护，Literature Service 不再复制文学质量指令**。
+本节与上面的网页翻译同步清单区分：网页翻译 Worker 仍需要自己的运行时代码；**EPUB/PDF 文学小说翻译的可编辑质量 Prompt 由 fanyi-extension 维护，Literature Service 不复制文学质量指令**。
 
 - 文学初译 System Prompt：`src/entrypoints/service/prompt-style.ts`（`buildLiterarySystemContent`）及 `App.vue` 中拼装的全书文学上下文。
 - 文学初译 User Prompt：`src/entrypoints/document/documentReaderFormat.ts` 中的 `BUILT_IN_USER_PROMPT_TEMPLATE`。
 - 项目级完整 System/User Prompt：阅读页“提示词”编辑器保存到扩展配置，并同步到 Literature Service 项目；修改只影响后续请求，不自动重写已有译文。
-- 准确性审校、文风审校、中文编辑、文学分析、Context Graph 等任务：通过 `documentCodeBuddyTaskProfiles` 配置各自的 System Prompt 附加指令和 User Prompt 模板；它们是不同任务，不应强行合并为一个 Prompt。
-- 三模型初译对比：通过 `documentModelComparisonPrompts` 配置公共 System/User 指令以及 A/B/C 模型独立追加指令/模板。配置保存在扩展端；请求携带最终生效的每模型覆盖，Literature Service 将配置快照写入对比结果，Prompt 指纹对应实际请求。
-- Literature Service 的 `translationSchema.ts` 不再保存文学质量 Prompt；`LITERARY_TRANSLATION_CONTRACT` 为空的兼容符号。服务端仍保留 JSON Schema、ID/片段完整性校验、规范译名保护、上下文边界等程序化硬约束。这些不是供用户随意关闭的文风 Prompt。
-- 用户修改 Prompt 不改变 Structured Output Schema，不允许通过 Prompt 覆盖服务端的 ID 校验、保护标记校验或安全边界。
+- 审校、中文文学编辑、文学分析、Context Graph 等任务：扩展端的 `documentCodeBuddyTaskProfiles` 保存模型/思考设置、System Prompt 附加指令和 User Prompt 模板；任务主体与专用输出格式仍由服务端任务构造器提供。不能把不同任务合并成同一 Prompt。
+- 三模型初译对比：`documentModelComparisonPrompts` 支持继承正式项目 Prompt，或设置公共/模型独立的完整 System Prompt；也支持公共/模型级追加指令和 User Prompt 模板。完整 System Prompt 替换只替换用户可编辑部分，服务端 Runtime Contract、Schema 和 ID 校验不可被覆盖。
+- Literature Service 的 `translationSchema.ts` 不保存文学质量 Prompt；`LITERARY_TRANSLATION_CONTRACT` 为空兼容符号。服务端另有 `LITERARY_RUNTIME_CONTRACT`，只定义不可覆盖的数据边界、上下文可信度、保护标记和结构输出要求，不重复文风/文学质量要求。
+- 每次正式翻译批次在服务端统一应用任务级 Prompt 后，生成最终 System/User Prompt；审计事件中的 Prompt 正文、`effectivePromptFingerprint` 与传给 Provider 的内容来自同一快照。三模型对比保存每个模型的 `effectivePromptSnapshot`（System/User/Schema/完整 SHA-256 指纹），便于复现。
+- 扩展端与服务端的文学任务模型默认值保持一致：`hy4flash`；模型覆盖仍可由用户显式配置。默认值不得悄悄回退到未配置的模型。
 
-**维护规则：** 新增文学翻译/审校/分析 Prompt 时，先放入 fanyi-extension 的默认 Prompt 或任务配置；不要在 vocal-saga 的 Literature Service 另写一份同义文本。服务端只保留执行所需的程序化约束。修改默认 Prompt 后，应同步更新对应测试，并验证扩展端实际发送内容与服务端 Prompt 指纹。
+**维护规则：** 新增文学质量要求时，先放入 fanyi-extension 的默认 Prompt 或项目 Prompt 配置；不要在 vocal-saga 的 Literature Service 另写同义文本。服务端只保留程序化约束和不可覆盖的 Runtime Contract。修改默认 Prompt 后，应更新扩展端测试，并验证最终 Effective Prompt Snapshot 与实际请求一致。
+
 
 ---
 ## 项目定位
