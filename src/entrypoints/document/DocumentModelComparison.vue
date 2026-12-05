@@ -154,6 +154,7 @@
           <span>原文版本 {{ activeComparison.sourceRevisionId }}</span>
           <span v-if="activeComparison.contextHash">预处理上下文 {{ activeComparison.contextHash.slice(0, 12) }} · {{ activeComparison.contextChars }} 字符</span>
           <span>并发数 {{ activeComparison.concurrency || '—' }} · 总耗时 {{ formatDuration(activeComparison.durationMs) }}</span>
+          <span v-if="comparisonTokenTotals(activeComparison).knownModels">本次累计 Token（{{ comparisonTokenTotals(activeComparison).knownModels }} 个模型已计量）：输入 {{ formatTokens(comparisonTokenTotals(activeComparison).input) }} · 输出 {{ formatTokens(comparisonTokenTotals(activeComparison).output) }} · 合计 {{ formatTokens(comparisonTokenTotals(activeComparison).total) }}</span>
           <span>开始 {{ activeComparison.startedAt ? formatDate(activeComparison.startedAt) : '—' }} · 结束 {{ activeComparison.finishedAt ? formatDate(activeComparison.finishedAt) : '执行中' }}</span>
         </div>
 
@@ -174,6 +175,7 @@
                 <dt>Request ID</dt><dd>{{ entry.value.requestId || '—' }}</dd>
                 <dt>缓存读取 / 写入</dt><dd>{{ formatTokens(entry.value.usageSummary?.cacheReadTokens ?? entry.value.usage?.cacheReadTokens) }} / {{ formatTokens(entry.value.usageSummary?.cacheCreationTokens ?? entry.value.usage?.cacheCreationTokens) }}</dd>
                 <dt>重试次数</dt><dd>{{ entry.value.retryCount ?? '—' }}</dd>
+                <dt>Prompt Cache</dt><dd>{{ entry.value.cacheRetention || 'Provider 未提供' }}</dd>
                 <dt>System / User Prompt</dt><dd>{{ formatTokens(entry.value.promptMetrics?.systemPromptChars) }} / {{ formatTokens(entry.value.promptMetrics?.userPromptChars) }} 字符</dd>
                 <dt>Schema / 原文</dt><dd>{{ formatTokens(entry.value.promptMetrics?.schemaChars) }} / {{ formatTokens(entry.value.promptMetrics?.sourceChars) }} 字符</dd>
                 <dt>前文片段 / 上下文</dt><dd>{{ entry.value.promptMetrics?.precedingSegmentCount ?? '—' }} 段 / {{ formatTokens(entry.value.promptMetrics?.contextChars) }} 字符</dd>
@@ -236,7 +238,7 @@ type ModelResult = {
   modelCallCount?: number; agentTurns?: number | null; retryCount?: number;
   durationMs?: number; startedAt?: string; finishedAt?: string;
   requestId?: string; sessionScope?: string; sessionId?: string | null;
-  sessionFresh?: boolean; sessionMode?: string;
+  sessionFresh?: boolean; sessionMode?: string; cacheRetention?: string | null;
   promptMetrics?: { systemPromptChars?: number; userPromptChars?: number; schemaChars?: number; sourceChars?: number; precedingSegmentCount?: number; contextChars?: number; fingerprint?: string };
 };
 type ComparisonRecord = {
@@ -292,6 +294,23 @@ function formatDate(value: string) { return value ? new Date(value).toLocaleStri
 function formatTokens(value: unknown) {
   const number = Number(value);
   return value == null || !Number.isFinite(number) ? '未提供' : Math.max(0, Math.round(number)).toLocaleString();
+}
+function comparisonTokenTotals(item: ComparisonRecord) {
+  const models = [item.modelA, item.modelB, item.modelC].filter(Boolean) as ModelResult[];
+  const measured = models.map((model) => {
+    const usage = model.usageSummary || model.usage;
+    if (!usage) return null;
+    const input = Number(usage.totalInputTokens ?? usage.inputTokens);
+    const output = Number(usage.outputTokens);
+    if (!Number.isFinite(input) || !Number.isFinite(output)) return null;
+    return { input, output, total: Number(usage.totalTokens ?? input + output) };
+  }).filter((value): value is { input: number; output: number; total: number } => value !== null);
+  return measured.reduce((sum, value) => ({
+    knownModels: sum.knownModels + 1,
+    input: sum.input + value.input,
+    output: sum.output + value.output,
+    total: sum.total + value.total,
+  }), { knownModels: 0, input: 0, output: 0, total: 0 });
 }
 function formatDuration(value: unknown) {
   const ms = Number(value);
