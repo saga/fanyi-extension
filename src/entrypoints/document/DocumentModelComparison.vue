@@ -371,10 +371,10 @@ const activeModelChoices = computed(() => {
 const modelsValid = computed(() => {
   const choices = activeModelChoices.value;
   if (choices.some((choice) => !choice.model.trim())) return false;
-  const keys = choices.map((choice) => [
+  const keys = choices.map((choice) => JSON.stringify([
     choice.provider, choice.model.trim(), choice.thinkingMode, choice.effort,
     choice.systemPromptOverride || '', choice.systemPromptAppendix || '', choice.userPromptTemplate || '',
-  ].join('|'));
+  ]));
   return new Set(keys).size === keys.length;
 });
 const scopeOptions = computed(() => buildComparisonScopes(props.pages, props.segments));
