@@ -163,12 +163,13 @@
             <strong>{{ entry.label }}</strong>
             <span>{{ entry.value?.provider }} / {{ entry.value?.requestedModel }}</span>
             <small>思考：{{ thinkingLabel(entry.value?.thinkingMode) }} · 推理：{{ effortLabel(entry.value?.effort) }}</small>
-            <small>耗时：{{ formatDuration(entry.value?.durationMs) }} · Agent 轮数：{{ entry.value?.agentTurns ?? '未返回' }} · 调用：{{ entry.value?.modelCallCount ?? '—' }} 次</small>
+            <small>耗时：{{ formatDuration(entry.value?.durationMs) }} · Agent 轮数：{{ entry.value?.agentTurns ?? '未返回' }} · Agent 请求：{{ entry.value?.modelCallCount ?? '—' }} 次</small>
             <small>Token：输入 {{ formatTokens(entry.value?.usageSummary?.totalInputTokens ?? entry.value?.usage?.inputTokens) }} · 输出 {{ formatTokens(entry.value?.usageSummary?.outputTokens ?? entry.value?.usage?.outputTokens) }} · 合计 {{ formatTokens(entry.value?.usageSummary?.totalTokens) }}</small>
             <em :class="'status-' + entry.value?.status">{{ statusLabel(entry.value?.status) }}</em>
             <details v-if="entry.value" class="comparison-telemetry">
               <summary>内部调用明细</summary>
               <dl>
+                <dt>模型标识</dt><dd>{{ entry.value.effectiveModel || entry.value.requestedModel }}</dd>
                 <dt>Session</dt><dd>{{ entry.value.sessionFresh === true ? 'Fresh（独立会话）' : '未确认' }} · {{ entry.value.sessionMode || '—' }}</dd>
                 <dt>Session ID</dt><dd>{{ entry.value.sessionId || 'Provider 未提供' }}</dd>
                 <dt>Session Scope</dt><dd>{{ entry.value.sessionScope || '—' }}</dd>
