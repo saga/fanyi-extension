@@ -53,7 +53,7 @@ export interface ContextGraphDeps {
  * 全书预处理（Context Graph）状态投影与用户命令。
  *
  * 状态刷新只读服务端；只有用户明确重新分析，或在一次明确的翻译动作中
- * 按 readiness 门禁启动首次预处理。Context Graph、证据和最终准入判断归 local-agent-service。
+ * 按 readiness 门禁启动首次预处理。Context Graph、证据和最终准入判断归 Literature Service。
  */
 export function useContextGraph(deps: ContextGraphDeps) {
     const {
@@ -153,7 +153,7 @@ export function useContextGraph(deps: ContextGraphDeps) {
     sourceLang: sourceLang.value,
     targetLang: targetLang.value,
   }));
-  // UI blocks translation until ready; local-agent-service repeats the same check as the authoritative server-side gate.
+  // UI blocks translation until ready; Literature Service repeats the same check as the authoritative server-side gate.
   const translationPreprocessingNeedsAttention = computed(() =>
     translationPreprocessingRequired.value && !translationPreprocessingReadiness.value.ready,
   );

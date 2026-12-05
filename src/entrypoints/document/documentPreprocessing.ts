@@ -1,5 +1,5 @@
 /**
- * 预处理版本号只有一个来源：local-agent-service 的 `/context-graph/status` 响应
+ * 预处理版本号只有一个来源：Literature Service 的 `/context-graph/status` 响应
  * （`currentAnalysisVersion` 是服务端当前版本，`run.progress.analysisVersion` 是这条记录的产出
  * 版本）。扩展不保存任何本地副本——硬编码副本在服务端升版后会一直误报「版本过旧」。
  */
@@ -14,7 +14,7 @@ export function isContextGraphBusy(status: unknown, analyzing = false): boolean 
 }
 
 /**
- * 小范围选段的阈值与 local-agent-service 保持一致。
+ * 小范围选段的阈值与 Literature Service 保持一致。
  * 只允许显式 ids 选段使用；全书、失败项和过期项重试仍走完整全书上下文。
  */
 export function shouldUseLightweightLiterarySelection(

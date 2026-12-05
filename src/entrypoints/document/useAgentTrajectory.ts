@@ -66,7 +66,7 @@ export function useAgentTrajectory(deps: AgentTrajectoryDeps) {
     const config = deps.readerConfig.value || await getConfig();
     deps.readerConfig.value = config;
     if (!config.documentUseLocalAgent) {
-      agentTrajectoryError.value = '请先启用本机 Local Agent，才能读取持久化 Agent 轨迹。';
+      agentTrajectoryError.value = '请先启用Literature Service，才能读取持久化 Agent 轨迹。';
       return;
     }
     let project = deps.workspaceProject.value;
@@ -175,7 +175,7 @@ export function useAgentTrajectory(deps: AgentTrajectoryDeps) {
       const config = deps.readerConfig.value || await getConfig();
       deps.readerConfig.value = config;
       if (requestGeneration !== agentTrajectoryRequestGeneration) return;
-      if (!config.documentUseLocalAgent) throw new Error('请先启用本机 Local Agent，才能读取失败片段详情。');
+      if (!config.documentUseLocalAgent) throw new Error('请先启用Literature Service，才能读取失败片段详情。');
       const project = deps.workspaceProject.value || await deps.ensureWorkspace();
       if (requestGeneration !== agentTrajectoryRequestGeneration) return;
       if (!project?.projectId || (deps.workspaceProject.value?.projectId && deps.workspaceProject.value.projectId !== project.projectId)) return;

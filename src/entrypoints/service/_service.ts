@@ -11,7 +11,7 @@ export const MODEL_FETCH_TIMEOUT_MS = 180_000;
 
 /**
  * 严格 JSON Schema 响应格式（OpenAI json_schema 形状）。
- * 只用于本机 Agent 重试升级轮：--json-schema 约束解码，逼模型吐完整结构。
+ * 只用于Literature Service 重试升级轮：--json-schema 约束解码，逼模型吐完整结构。
  * 远端 DeepSeek 不保证支持该形状，调用方只在本机路径传入。
  */
 export interface JsonSchemaResponseFormat {

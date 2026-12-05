@@ -7,7 +7,7 @@
       </div>
     </header>
 
-    <!-- Local Agent 模式的恢复入口来自本机服务；扩展不保存项目业务快照。 -->
+    <!-- Literature Service 模式的恢复入口来自本机服务；扩展不保存项目业务快照。 -->
     <section v-if="!doc && !parsing && (savedSessionSummary || localSessionSummary)" class="panel saved-session">
       <div class="saved-session-copy">
         <strong>继续上次阅读</strong>
@@ -39,7 +39,7 @@
       <p class="dz-title">把文件拖到这里，或</p>
       <button class="btn primary" @click="pickFile">选择文件</button>
       <p class="dz-hint">
-        支持 TXT / MD / HTML / SRT / VTT / JSON / PDF / DOCX / EPUB。本机 Agent 下 EPUB/PDF 由本机解析，上限 512 MiB。
+        支持 TXT / MD / HTML / SRT / VTT / JSON / PDF / DOCX / EPUB。Literature Service 下 EPUB/PDF 由本机解析，上限 512 MiB。
       </p>
       <input ref="fileInput" type="file" class="hidden-input" :accept="DOCUMENT_ACCEPT_ATTR"
         @change="onFilePicked" />
@@ -436,7 +436,7 @@
         </div>
         <div class="literary-status-title">
           <span class="chip" :class="'diagnostic-' + contextGraphState.status">{{ contextGraphStatusLabel }}</span>
-          <span v-if="readerConfig?.documentUseLocalAgent !== true" class="chip">需要启用本机 Agent</span>
+          <span v-if="readerConfig?.documentUseLocalAgent !== true" class="chip">需要启用Literature Service</span>
           <span class="chip">当前原文 {{ contextGraphState.segmentCount.toLocaleString() }} 段</span>
           <span class="chip">章节 {{ contextGraphState.counts.chapters }}</span>
           <span class="chip">人物 {{ contextGraphState.counts.characters }}</span>
@@ -446,7 +446,7 @@
         </div>
         <p>{{ contextGraphPhaseLabel }}<template v-if="contextGraphState.runId"> · Run {{ contextGraphState.runId.slice(0, 8) }}</template><template v-if="preprocessingElapsedLabel"> · {{ preprocessingElapsedLabel }}</template></p>
         <p v-if="readerConfig?.documentUseLocalAgent !== true" class="muted small">
-          全书预处理需要使用本机 Agent。新项目首次打开时会自动启动分析；失败、旧版本或语言设置变化时，请显式点击“重新分析全书”。重新分析不会删除已有译文。
+          全书预处理需要使用Literature Service。新项目首次打开时会自动启动分析；失败、旧版本或语言设置变化时，请显式点击“重新分析全书”。重新分析不会删除已有译文。
         </p>
         <div v-if="contextGraphState.status === 'running' || contextGraphState.status === 'queued'" class="progress context-graph-progress">
           <div class="bar" :style="{ width: contextGraphProgressPercent + '%' }"></div>
@@ -1002,7 +1002,7 @@
 
         <p v-if="agentTrajectoryError" class="warn agent-trajectory-error">{{ agentTrajectoryError }}</p>
         <p v-else-if="readerConfig?.documentUseLocalAgent !== true" class="warn agent-trajectory-error">
-          尚未启用本机 Local Agent。启用后，翻译批次和审校阶段才会记录在这里。
+          尚未启用本机 Literature Service。启用后，翻译批次和审校阶段才会记录在这里。
         </p>
         <p v-else-if="agentTrajectoryLoading && !agentTrajectoryEvents.length" class="muted small">正在读取 SQLite 中保存的 Agent 事件…</p>
 
@@ -1119,7 +1119,7 @@
           </article>
           </template>
           <p v-if="!agentTrajectoryLoading && !agentTrajectoryVisibleEvents.length" class="review-empty">
-            {{ agentTrajectoryEvents.length ? '当前筛选条件下没有事件。' : '还没有 Agent 事件。打开本机 Agent 并启动一次翻译或全书预处理后，这里会自动显示各阶段轨迹。' }}
+            {{ agentTrajectoryEvents.length ? '当前筛选条件下没有事件。' : '还没有 Agent 事件。打开Literature Service 并启动一次翻译或全书预处理后，这里会自动显示各阶段轨迹。' }}
           </p>
         </div>
       </section>
@@ -1290,7 +1290,7 @@ let ensureWorkspacePromise: Promise<any | null> | null = null;
 let ensureWorkspacePromiseKey: string | null = null;
 /** Invalidates asynchronous work when the reader switches to another document. */
 let workspaceDocumentGeneration = 0;
-/** A file imported and parsed by Local Agent is already authoritative; don't resend all segments to resolve/create it. */
+/** A file imported and parsed by Literature Service is already authoritative; don't resend all segments to resolve/create it. */
 let localAgentImportBinding: { documentKey: string; projectId: string; createdNewProject: boolean; sourceChanged?: boolean; sourceFingerprint?: string } | null = null;
 /** Session hydration must not be mistaken for explicit user changes that update the service Prompt. */
 let suppressWorkspacePromptSync = false;
@@ -1313,7 +1313,7 @@ const savedSessionSummary = ref<ActiveDocumentSessionSummary | null>(null);
 const localSessionSummary = ref<{ title: string; format: string; updatedAt: string } | null>(null);
 const persistenceMessage = ref('');
 const activeSessionReady = ref(false);
-/** 非 Local Agent 兼容模式的历史阅读器存储开关；Local Agent 模式始终为 false。 */
+/** 非 Literature Service 兼容模式的历史阅读器存储开关；Literature Service 模式始终为 false。 */
 let activeSessionIndexedDbWritable = false;
 const persistedTranslations = ref(new Map<string, string>());
 let persistenceQueue: Promise<void> = Promise.resolve();
@@ -1694,7 +1694,7 @@ watch(
     const wasUsingLocalAgent = previous?.[2] === true;
     const isBookFile = /^(epub|pdf)$/i.test(currentDoc.format);
     if (isBookFile && !wasUsingLocalAgent && loadedSourceFile.value && !localAgentImportBinding) {
-      // Local Agent enabled after the reader opened this book in offline/remote mode.
+      // Literature Service enabled after the reader opened this book in offline/remote mode.
       // Re-import the original bytes and replace extension-parser segments with server segments;
       // never promote client-generated full-book JSON into the authoritative project.
       void loadFile(loadedSourceFile.value);
@@ -2027,7 +2027,7 @@ async function restoreBuiltInDocumentPrompts() {
 async function refreshSavedSessionSummary() {
   savedSessionSummary.value = null;
   const config = await getConfig();
-  // Local Agent 模式只从服务端读取恢复入口；不读取扩展 IndexedDB 中的旧业务快照。
+  // Literature Service 模式只从服务端读取恢复入口；不读取扩展 IndexedDB 中的旧业务快照。
   if (config.documentUseLocalAgent) {
     await refreshLocalSessionSummary();
     return;
@@ -2098,7 +2098,7 @@ async function persistDocumentCheckpointToLocalService(input: {
   const config = await getConfig();
   if (!config.documentUseLocalAgent || !doc.value || localSessionDisabled) return false;
 
-  // Local Agent projects already persist immutable source segments, accepted translations,
+  // Literature Service projects already persist immutable source segments, accepted translations,
   // Prompt revisions, LiteraryMemory and Run history in their project SQLite database.
   // Never duplicate the whole document or memory into the generic reader-session table.
   const projectId = workspaceProject.value?.projectId as string | undefined;
@@ -2221,7 +2221,7 @@ async function loadDocumentCheckpointFromLocalService(): Promise<(LoadedActiveDo
       );
       literaryMemory = sanitizeLiteraryMemory(memoryResponse.current?.memory);
     } else {
-      // Legacy full-document reader snapshots are not a recovery source anymore. A Local Agent
+      // Legacy full-document reader snapshots are not a recovery source anymore. A Literature Service
       // session must point to a durable project; the project API owns all business data.
       return null;
     }
@@ -2307,7 +2307,7 @@ async function persistCurrentSession() {
     }
     return;
   }
-  // 非 Local Agent 兼容模式保留旧阅读器存储路径。
+  // 非 Literature Service 兼容模式保留旧阅读器存储路径。
   const write = persistenceQueue.then(async () => {
     let indexedDbError: unknown;
     let indexedDbSaved = false;
@@ -2367,7 +2367,7 @@ async function restoreLastSession() {
     let saved: (LoadedActiveDocumentSession & { projectId?: string; sourceFingerprint?: string }) | null = null;
     let restoredFromLocalService = false;
 
-    // Local Agent 模式只允许从服务端项目恢复；服务不可用时不退回旧 IndexedDB 快照。
+    // Literature Service 模式只允许从服务端项目恢复；服务不可用时不退回旧 IndexedDB 快照。
     if (restoreConfig.documentUseLocalAgent) {
       saved = await loadDocumentCheckpointFromLocalService();
       restoredFromLocalService = !!saved;
@@ -2434,7 +2434,7 @@ async function restoreLastSession() {
       total: saved.total,
       done: saved.done,
       failedBatches: saved.failedBatches,
-      // 连接类错误不恢复；Local Agent 模式的业务状态只来自服务端项目。
+      // 连接类错误不恢复；Literature Service 模式的业务状态只来自服务端项目。
       // 这类文案描述的是"当时连不上"，被恢复出来就等于每次打开作品都伪造一次当前故障。
       error: isServiceConnectivityMessage(saved.error) ? '' : saved.error,
       literaryMemory: saved.literaryMemory,
@@ -2443,13 +2443,13 @@ async function restoreLastSession() {
       lastRunSegmentIds: saved.lastRunSegmentIds,
     });
 
-    // Local Agent 项目已经包含全部业务数据；扩展不重建 IndexedDB 副本。
+    // Literature Service 项目已经包含全部业务数据；扩展不重建 IndexedDB 副本。
     activeSessionIndexedDbWritable = !restoreConfig.documentUseLocalAgent;
 
     activeSessionReady.value = true;
     await nextTick();
 
-    // 服务端项目是唯一业务事实来源；Local Agent 不使用扩展快照作为离线回退。
+    // 服务端项目是唯一业务事实来源；Literature Service 不使用扩展快照作为离线回退。
     try {
       let project = await refreshExistingWorkspaceFromService();
       if (readerConfig.value?.documentUseLocalAgent && doc.value &&
@@ -2482,7 +2482,7 @@ async function restoreLastSession() {
 async function clearSavedSession() {
   const config = await getConfig();
   let indexedDbCleared = false;
-  // 清理旧版本遗留的扩展快照；Local Agent 当前路径不会再读取或写入这些数据。
+  // 清理旧版本遗留的扩展快照；Literature Service 当前路径不会再读取或写入这些数据。
   try {
     await clearActiveDocumentSession();
     indexedDbCleared = true;
@@ -2566,7 +2566,7 @@ async function loadFile(file: File) {
     sourceLang.value = config.documentSourceLang || 'auto';
     targetLang.value = config.documentTargetLang || 'zh';
 
-    // With Local Agent enabled, the service receives the original EPUB/PDF bytes and owns
+    // With Literature Service enabled, the service receives the original EPUB/PDF bytes and owns
     // parsing, segmentation and SQLite persistence. The extension only pages back segments
     // needed to render the reader; it no longer parses the binary or posts a whole-book JSON.
     if (config.documentUseLocalAgent && /\.(pdf|epub)$/i.test(file.name)) {
@@ -2596,7 +2596,7 @@ async function loadFile(file: File) {
       }
       progress.value = { done: 1, total: 1 };
     } else {
-      // Remote-only / offline translation keeps the existing extension parser. In Local Agent
+      // Remote-only / offline translation keeps the existing extension parser. In Literature Service
       // mode, EPUB/PDF never falls back to browser parsing on a server import error.
       const isBinary = /\.(pdf|docx|epub)$/i.test(file.name);
       const input = isBinary
@@ -2612,7 +2612,7 @@ async function loadFile(file: File) {
     // 术语抽取不需要扫描整本书：限制在前 12,000 个字符，避免超长 EPUB
     // 在首次显示阅读器前把整本内容拼接、复制并交给 NLP 分析。重试继续复用这份结果。
     if (config.documentUseLocalAgent && /^(epub|pdf)$/i.test(doc.value.format) && literaryMode.value) {
-      // Literary EPUB/PDF terminology and canonical names come from Local Agent's project
+      // Literary EPUB/PDF terminology and canonical names come from Literature Service's project
       // memory/Context Graph. Do not run a second extension-side heuristic glossary pipeline.
       glossary.value = undefined;
     } else {
@@ -2625,7 +2625,7 @@ async function loadFile(file: File) {
       }
       glossary.value = extractGlossaryLocal(glossarySample);
     }
-    // Local Agent 模式不读取扩展 IndexedDB；项目发现、译文和文学记忆全部从服务端获取。
+    // Literature Service 模式不读取扩展 IndexedDB；项目发现、译文和文学记忆全部从服务端获取。
     let previousSession: LoadedActiveDocumentSession | null = null;
     if (!config.documentUseLocalAgent) {
       try { previousSession = await loadActiveDocumentSession(); } catch { /* legacy compatibility cache only */ }
@@ -2643,7 +2643,7 @@ async function loadFile(file: File) {
         buildDocumentAgentSessionId(previousSession.document, previousSession.fileName) ===
           buildDocumentAgentSessionId(doc.value, documentFileName) &&
         (!localAgentOwnsSelectedSource || sameServerSourceSegments)) {
-      // This branch is only for the non-Local-Agent compatibility reader; Local Agent never
+      // This branch is only for the non-Local-Agent compatibility reader; Literature Service never
       // reads an extension snapshot or migrates its document/translation/memory data.
       if (!localAgentOwnsSelectedSource) {
         doc.value = previousSession.document;
@@ -2705,7 +2705,7 @@ async function loadFile(file: File) {
       }
       await refreshLocalSessionSummary();
     } else {
-      // 非 Local Agent 兼容模式仍使用旧的浏览器阅读器会话。
+      // 非 Literature Service 兼容模式仍使用旧的浏览器阅读器会话。
       try {
         await createActiveDocumentSession({
           fileName: documentFileName, document: doc.value, rawText, glossary: glossary.value,
@@ -2923,7 +2923,7 @@ watch([
     const graphContextChanged = next[0] !== previous[0] ||
       next[1] !== previous[1] || next[2] !== previous[2];
     if (nextTranslationMode === 'literary' && graphContextChanged) {
-      // This is display state only. The Local Agent Run worker owns preprocessing and readiness.
+      // This is display state only. The Literature Service Run worker owns preprocessing and readiness.
       await refreshContextGraphStatus(workspaceProject.value, true);
     }
   } catch (error) {
@@ -3096,7 +3096,7 @@ async function hydrateWorkspacePrompt(
 
 /**
  * Refresh an existing service-backed project on document open/restore, without creating a new one.
- * Local Agent mode has no extension-side business snapshot; service failures are surfaced to the UI.
+ * Literature Service mode has no extension-side business snapshot; service failures are surfaced to the UI.
  */
 async function refreshExistingWorkspaceFromService(): Promise<any | null> {
   const documentKey = currentWorkspaceDocumentKey();
@@ -3195,7 +3195,7 @@ async function ensureDocumentWorkspaceInternal(
       ? { exactProject: null, relatedProject: mappedProject }
       : { exactProject: mappedProject, relatedProject: null };
   } else if (isLocalAgentBook) {
-    // In Local Agent mode raw EPUB/PDF imports must pass through import-file. Falling back to
+    // In Literature Service mode raw EPUB/PDF imports must pass through import-file. Falling back to
     // a full-book JSON resolve would reintroduce the payload-size problem this path removes.
     if (!importBinding && sourceFileAtStart) {
       persistenceMessage.value = '本机服务尚未完成原文件导入。请重新选择该 EPUB/PDF 文件重试。';

@@ -12,7 +12,7 @@
       </button>
     </header>
 
-    <!-- 对话执行配置独立于网页/文档翻译配置；远端调用 Vocal Saga Cloud，本地调用 local-agent-service。 -->
+    <!-- 对话执行配置独立于网页/文档翻译配置；远端调用 Vocal Saga Cloud，本地调用 Literature Service。 -->
     <details class="chat-settings" :open="!isMobile">
       <summary>模型与权限 <span class="settings-summary">{{ backendSummary }} · {{ pagePermissionLabel }}{{ chatConfigIssues.length ? ' · 配置未完成' : '' }}</span></summary>
       <section class="chat-controls">
@@ -275,7 +275,7 @@
     <!-- 提示条 -->
     <div v-if="status === 'error'" class="banner error">
       {{ errorMsg }}
-      <div class="banner-hint">请检查所选执行服务、模型配置及远端 Token / 本机 local-agent-service 是否可用。</div>
+      <div class="banner-hint">请检查所选执行服务、模型配置及远端 Token / 本机 Literature Service 是否可用。</div>
     </div>
     <div v-else-if="status === 'loading'" class="banner">正在读取当前页面内容…</div>
     <div v-else-if="pageContext" class="banner ok">
@@ -642,8 +642,8 @@ async function refreshChatOptions() {
         fetch(base + '/api/agent/capabilities', { headers }),
         fetch(base + '/api/agent/skills', { headers }),
       ]);
-      if (!capabilityResponse.ok) throw new Error('本机 Agent 能力目录请求失败：HTTP ' + capabilityResponse.status);
-      if (!skillResponse.ok) throw new Error('本机 Agent Skill 目录请求失败：HTTP ' + skillResponse.status);
+      if (!capabilityResponse.ok) throw new Error('Literature Service 能力目录请求失败：HTTP ' + capabilityResponse.status);
+      if (!skillResponse.ok) throw new Error('Literature Service Skill 目录请求失败：HTTP ' + skillResponse.status);
       const capabilities = await capabilityResponse.json() as { providers?: Array<{ id: string; models?: Array<{ id: string }> }> };
       const skills = await skillResponse.json() as { skills?: Array<{ id: string; name: string; description: string }> };
       const provider = capabilities.providers?.find((item) => item.id === chatBackend.value);

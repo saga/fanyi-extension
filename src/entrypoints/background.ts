@@ -1295,7 +1295,7 @@ export default defineBackground({
             sendResponse({
               success: false,
               error: unreachable
-                ? `无法连接本机服务（${base}）：端口没在监听或地址不对。请先启动 local-agent-service，或在上方改成本机服务地址后重试。`
+                ? `无法连接本机服务（${base}）：端口没在监听或地址不对。请先启动 Literature Service，或在上方改成本机服务地址后重试。`
                 : `本机服务校验失败：${detail}`,
             });
           }

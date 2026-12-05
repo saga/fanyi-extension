@@ -66,7 +66,7 @@ function contentTypeForDocumentFile(file: File): string {
 }
 
 /**
- * Import original bytes and parse EPUB/PDF inside local-agent-service.
+ * Import original bytes and parse EPUB/PDF inside Literature Service.
  * Do not build an all-book JSON body in the extension; the service persists parsed segments
  * directly in the per-project SQLite database.
  */
@@ -215,7 +215,7 @@ export async function lookupWorkspaceProject(input: WorkspaceProjectMappingInput
 }
 
 /**
- * Resolve project identity from Local Agent's durable catalog. Local browser storage is only
+ * Resolve project identity from Literature Service's durable catalog. Local browser storage is only
  * an index/cache; it must not be required to rediscover a service-backed document.
  */
 export async function resolveWorkspaceProject(
@@ -413,7 +413,7 @@ export async function backupWorkspaceSourceFile(
 
 /**
  * Replace a project's source revision from original EPUB/PDF bytes. Parsing and immutable
- * revision creation stay inside Local Agent; the extension never resends the book as JSON.
+ * revision creation stay inside Literature Service; the extension never resends the book as JSON.
  */
 export async function updateWorkspaceSourceFromFile(
   baseUrl: string,

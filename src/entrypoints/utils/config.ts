@@ -72,7 +72,7 @@ export interface Config {
   sourceLang: string;
   targetLang: string;
   deepseekApiKey: string;
-  /** 远程服务翻译使用的 LLM Provider；本机 Agent 模式改用 localAgentProvider。 */
+  /** 远程服务翻译使用的 LLM Provider；Literature Service 模式改用 localAgentProvider。 */
   provider: Provider;
   /** 翻译文风：default=通用自然翻译, jinyong=雅正从容, acheng=白描克制, wangxiaobo=理性口语。 */
   promptStyle: PromptStyle;
@@ -98,7 +98,7 @@ export interface Config {
   /** 可选共享令牌；本机服务未配置 LOCAL_AGENT_TOKEN 时留空即可。 */
   localAgentToken: string;
 
-  /** 对话执行后端独立于翻译路由：remote 使用 Vocal Saga Cloud API；本地使用 local-agent-service。 */
+  /** 对话执行后端独立于翻译路由：remote 使用 Vocal Saga Cloud API；本地使用 Literature Service。 */
   chatBackend: 'remote' | 'workbuddy' | 'opencode' | 'api';
   chatProvider: 'deepseek' | 'gemini' | 'openai' | 'compatible';
   chatApiBaseUrl: string;
