@@ -179,75 +179,6 @@
       </section>
     </details>
 
-    <details class="page-control-panel">
-      <summary>Page Control <span class="settings-summary">{{ pageControlEnabled ? '已启用' : '已关闭' }} · {{ pageControlSourceLabel }}</span></summary>
-      <section class="page-control-content">
-        <label class="page-control-master">
-          <input v-model="pageControlEnabled" type="checkbox" @change="onPageControlChange" />
-          启用当前网页的 Page Control
-        </label>
-        <p class="page-control-warning">只作用于当前对话来源标签页。网页操作采用固定工具和逐次确认，不开放任意 JavaScript / eval。</p>
-        <p class="page-control-help">此开关控制额外的 Agent 网页操作与数据检查，不撤销翻译功能依赖的基础站点访问权限。扩展可访问哪些网站，仍由浏览器扩展设置中的“站点访问权限”控制。</p>
-
-        <template v-if="pageControlEnabled">
-          <div class="page-control-row">
-            <label><input v-model="pageDomEnabled" type="checkbox" @change="onPageDomControlChange" /> 网页 DOM 读取与操作</label>
-            <span>{{ pageDomEnabled ? '已允许' : '关闭' }}</span>
-          </div>
-          <p class="page-control-help">开启后，Agent 可以读取可见内容、查找/高亮文字、滚动和点击页面控件。点击等动作仍需单独批准；不支持任意脚本执行。若当前站点访问权限被浏览器设置为“仅点击时”，请在扩展的站点访问设置中允许此站点。</p>
-
-          <div class="page-control-row">
-            <label><input v-model="pageNetworkEnabled" type="checkbox" @change="onPageNetworkChange" /> 网络请求捕获</label>
-            <select v-model="pageNetworkMode" :disabled="!pageNetworkEnabled || isFirefox" @change="onPageNetworkModeChange">
-              <option value="auto">自动选择</option>
-              <option value="cdp">CDP / Debugger</option>
-              <option value="webRequest">webRequest</option>
-            </select>
-          </div>
-          <p class="page-control-help">自动模式在 Chromium 优先使用 CDP，失败后降级；Firefox 使用 webRequest。CDP 可读取受支持的文本响应体；Chrome MV3 webRequest 备用通道主要提供请求元数据和请求体，不提供通用响应体读取。</p>
-          <div class="page-control-permissions">
-            <span>Debugger：{{ debuggerPermissionLabel }}</span>
-            <span>webRequest：{{ webRequestPermissionLabel }}</span>
-            <span>Cookie：{{ cookiePermissionLabel }}</span>
-          </div>
-          <p v-if="!isFirefox" class="page-control-help">Chrome 的 debugger 是安装期声明权限，不能通过 runtime optional permission 单独弹窗申请；实际 CDP attach/detach 由网络开关控制。</p>
-
-          <div class="page-control-section">
-            <strong>当前站点 Cookie</strong>
-            <div class="page-control-actions">
-              <button :disabled="!pageContext || cookieLoading" @click="readSiteCookies">{{ cookieLoading ? '读取中…' : cookiePermissionGranted ? '重新读取当前站点 Cookie' : '授权并读取当前站点 Cookie' }}</button>
-              <button :disabled="!cookiePermissionGranted" @click="disableCookieAccess">关闭 Cookie 访问</button>
-            </div>
-            <p class="page-control-help">仅查询当前页面 URL 匹配的 Cookie，包括 HttpOnly Cookie。值默认隐藏，按需逐条显示；数据只在侧栏内存中展示，不写入聊天历史，也不会发送给模型。</p>
-            <p v-if="cookieError" class="network-error">{{ cookieError }}</p>
-            <div v-if="cookieRecords.length" class="cookie-list">
-              <div v-for="cookie in cookieRecords" :key="cookieKey(cookie)" class="cookie-row">
-                <div class="cookie-meta">
-                  <strong>{{ cookie.name }}</strong>
-                  <span>{{ cookie.domain }}{{ cookie.path }}</span>
-                  <span>{{ [cookie.httpOnly ? 'HttpOnly' : '', cookie.secure ? 'Secure' : '', cookie.sameSite].filter(Boolean).join(' · ') }}</span>
-                </div>
-                <code>{{ revealedCookieKeys.has(cookieKey(cookie)) ? cookie.value : '••••••••' }}</code>
-                <button @click="toggleCookieReveal(cookie)">{{ revealedCookieKeys.has(cookieKey(cookie)) ? '隐藏' : '显示' }}</button>
-              </div>
-            </div>
-            <p v-else-if="cookiePermissionGranted && !cookieLoading" class="page-control-help">当前页面 URL 没有可读取的 Cookie，或浏览器未返回匹配项。</p>
-          </div>
-
-          <div class="page-control-section">
-            <strong>完整 DOM 快照</strong>
-            <button :disabled="!pageDomEnabled || !pageContext || pageDomLoading" @click="capturePageDom">{{ pageDomLoading ? '读取中…' : '读取当前页面 DOM' }}</button>
-            <p class="page-control-help">读取当前页面 documentElement.outerHTML，最多保留 300 KB；内容可能包含个人信息，只在侧栏内存中显示，不进入聊天上下文。</p>
-            <p v-if="pageDomError" class="network-error">{{ pageDomError }}</p>
-            <details v-if="pageDomSnapshot" class="page-dom-preview">
-              <summary>查看 DOM（原始 {{ pageDomSnapshot.originalLength }} 字节{{ pageDomSnapshot.truncated ? '，已截断至 300 KB' : '' }}）</summary>
-              <pre>{{ pageDomSnapshot.html }}</pre>
-            </details>
-          </div>
-        </template>
-      </section>
-    </details>
-
     <details class="network-panel">
       <summary>网络请求 <span class="settings-summary">{{ networkSnapshot.active ? networkModeLabel + ' 采集中' : networkError ? '采集不可用' : '手动关闭' }} · {{ networkSnapshot.requests.length }} 条</span></summary>
       <section class="network-inspector">
@@ -1643,7 +1574,12 @@ async function refreshPermissionStatus() {
     const tabId = getCurrentSourceTabId();
     const tab = tabId == null ? null : await browser.tabs.get(tabId).catch(() => null);
     const rawUrl = tab?.url || pageContext.value?.url || '';
-    if (!rawUrl) return;
+    if (!rawUrl) {
+      // 没有来源页（正文读取失败的兜底页 / 侧栏刚打开）时必须落到 unknown，
+      // 否则 pagePermissionState 永久停在 checking，标题栏一直显示「检查中」。
+      pagePermissionState.value = 'unknown';
+      return;
+    }
 
     const pageUrl = new URL(rawUrl);
     if (pageUrl.protocol === 'file:') {

@@ -52,6 +52,7 @@ import { getPageHtmlViaDebugger } from './utils/debuggerPageReader';
 import { createNetworkCaptureController } from './utils/networkCapture';
 import { buildAgentToolInstructions, parseAgentToolRequest } from './utils/agentToolProtocol';
 import { isSidepanelPortUrl } from './utils/agentPortGuard';
+import { isBackgroundActionMessage } from './utils/backgroundMessageGuard';
 
 import { logger } from '../utils/logger';
 export default defineBackground({
@@ -407,6 +408,8 @@ export default defineBackground({
     }
 
     browser.runtime.onMessage.addListener(((message: BackgroundMessage, sender: browser.Runtime.MessageSender, sendResponse: (response: BackgroundResponse) => void) => {
+      // parseHtml 等无 action 的消息由 offscreen 独占响应，避免两个监听者竞态。
+      if (!isBackgroundActionMessage(message)) return false;
       // Handle messages asynchronously, ensuring config is loaded first
       (async () => {
         try {
