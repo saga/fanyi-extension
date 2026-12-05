@@ -38,6 +38,8 @@ describe('三模型对比结果展示', () => {
     expect(template).toContain('usageSummary?.totalTokens');
     expect(template).toContain('并发数');
     expect(template).toContain('Fresh（独立会话）');
+    expect(template).toContain('comparisonTokenTotals(activeComparison)');
+    expect(template).toContain('Prompt Cache');
     const readerCss = readFileSync(
       process.cwd() + '/src/entrypoints/document/documentReaderStyles.css', 'utf8',
     );
