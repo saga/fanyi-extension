@@ -34,11 +34,13 @@ export type DocumentCodeBuddyTaskProfiles = Record<DocumentCodeBuddyTaskKey, Doc
 
 /** Persisted prompt controls for the independent A/B/C initial-translation comparison. */
 export interface DocumentModelComparisonPrompts {
+  /** Empty inherits the project's production literary System Prompt; non-empty replaces its editable portion. */
+  sharedSystemPromptOverride: string;
   sharedSystemPromptAppendix: string;
   sharedUserPromptTemplate: string;
-  modelA: { systemPromptAppendix: string; userPromptTemplate: string };
-  modelB: { systemPromptAppendix: string; userPromptTemplate: string };
-  modelC: { systemPromptAppendix: string; userPromptTemplate: string };
+  modelA: { systemPromptOverride: string; systemPromptAppendix: string; userPromptTemplate: string };
+  modelB: { systemPromptOverride: string; systemPromptAppendix: string; userPromptTemplate: string };
+  modelC: { systemPromptOverride: string; systemPromptAppendix: string; userPromptTemplate: string };
 }
 
 export type DocumentReviewStrength = 'strong' | 'medium' | 'weak' | 'off';
@@ -292,10 +294,10 @@ const defaultConfig: Config = {
   documentLocalAgentToken: '',
   documentCodeBuddyTaskProfiles: DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES,
   documentModelComparisonPrompts: {
-    sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
-    modelA: { systemPromptAppendix: '', userPromptTemplate: '' },
-    modelB: { systemPromptAppendix: '', userPromptTemplate: '' },
-    modelC: { systemPromptAppendix: '', userPromptTemplate: '' },
+    sharedSystemPromptOverride: '', sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
+    modelA: { systemPromptOverride: '', systemPromptAppendix: '', userPromptTemplate: '' },
+    modelB: { systemPromptOverride: '', systemPromptAppendix: '', userPromptTemplate: '' },
+    modelC: { systemPromptOverride: '', systemPromptAppendix: '', userPromptTemplate: '' },
   },
 
   documentBatchMaxSegments: 16,
@@ -362,11 +364,13 @@ export async function getConfig(): Promise<Config> {
   const normalizeComparisonPrompt = (value: unknown) => {
     const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
     return {
+      systemPromptOverride: typeof raw.systemPromptOverride === 'string' ? raw.systemPromptOverride.slice(0, 30000) : '',
       systemPromptAppendix: typeof raw.systemPromptAppendix === 'string' ? raw.systemPromptAppendix.slice(0, 20000) : '',
       userPromptTemplate: typeof raw.userPromptTemplate === 'string' ? raw.userPromptTemplate.slice(0, 30000) : '',
     };
   };
   merged.documentModelComparisonPrompts = {
+    sharedSystemPromptOverride: typeof comparisonPrompts.sharedSystemPromptOverride === 'string' ? comparisonPrompts.sharedSystemPromptOverride.slice(0, 30000) : '',
     sharedSystemPromptAppendix: typeof comparisonPrompts.sharedSystemPromptAppendix === 'string' ? comparisonPrompts.sharedSystemPromptAppendix.slice(0, 20000) : '',
     sharedUserPromptTemplate: typeof comparisonPrompts.sharedUserPromptTemplate === 'string' ? comparisonPrompts.sharedUserPromptTemplate.slice(0, 30000) : '',
     modelA: normalizeComparisonPrompt(comparisonPrompts.modelA),
