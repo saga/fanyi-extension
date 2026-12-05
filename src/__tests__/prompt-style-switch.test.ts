@@ -160,6 +160,18 @@ describe('translation profile', () => {
     expect(literary).not.toContain('Spanish');
   });
 
+  it('literary mode treats fidelity and literary expression as simultaneous goals', () => {
+    const literary = build(sourceLang, targetLang, undefined, 'default', 'literary');
+    expect(literary).toContain('必须同时成立');
+    expect(literary).not.toContain('优先级依次为');
+  });
+
+  it('literary mode renders the JSON output contract only once', () => {
+    const literary = build(sourceLang, targetLang, undefined, 'default', 'literary');
+    expect((literary.match(/"translations": \\[/g) || []).length).toBe(1);
+    expect(literary).not.toContain('只返回 renderOutputFormat 所定义');
+  });
+
   it('technical mode keeps the established glossary behavior', () => {
     const glossary = { document_terms: ['React', 'OpenAPI'] };
     const technical = build(sourceLang, targetLang, glossary, 'default', 'technical');
