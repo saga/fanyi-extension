@@ -104,15 +104,18 @@ describe('config', () => {
     it('persists shared and per-model comparison prompt settings', async () => {
       await setConfig({
         documentModelComparisonPrompts: {
+          sharedSystemPromptOverride: '独立对比 System Prompt',
           sharedSystemPromptAppendix: '公共文学翻译要求',
           sharedUserPromptTemplate: '请处理 {{CONTENT}}',
-          modelA: { systemPromptAppendix: 'A 的风格约束', userPromptTemplate: '' },
-          modelB: { systemPromptAppendix: '', userPromptTemplate: 'B 专用模板 {{CONTENT}}' },
-          modelC: { systemPromptAppendix: '', userPromptTemplate: '' },
+          modelA: { systemPromptOverride: 'A 的完整 System Prompt', systemPromptAppendix: 'A 的风格约束', userPromptTemplate: '' },
+          modelB: { systemPromptOverride: '', systemPromptAppendix: '', userPromptTemplate: 'B 专用模板 {{CONTENT}}' },
+          modelC: { systemPromptOverride: '', systemPromptAppendix: '', userPromptTemplate: '' },
         },
       });
       const config = await getConfig();
+      expect(config.documentModelComparisonPrompts.sharedSystemPromptOverride).toBe('独立对比 System Prompt');
       expect(config.documentModelComparisonPrompts.sharedSystemPromptAppendix).toBe('公共文学翻译要求');
+      expect(config.documentModelComparisonPrompts.modelA.systemPromptOverride).toBe('A 的完整 System Prompt');
       expect(config.documentModelComparisonPrompts.modelA.systemPromptAppendix).toBe('A 的风格约束');
       expect(config.documentModelComparisonPrompts.modelB.userPromptTemplate).toBe('B 专用模板 {{CONTENT}}');
     });
