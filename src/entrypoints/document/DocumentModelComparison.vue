@@ -343,7 +343,7 @@ const activeModelChoices = computed(() => {
     systemPromptAppendix: [
       comparisonPrompts.value.sharedSystemPromptAppendix,
       comparisonPrompts.value[key].systemPromptAppendix,
-    ].map((value) => value.trim()).filter(Boolean).join('\\n\\n'),
+    ].map((value) => value.trim()).filter(Boolean).join('\n\n'),
     userPromptTemplate: comparisonPrompts.value[key].userPromptTemplate.trim()
       || comparisonPrompts.value.sharedUserPromptTemplate.trim(),
   });
