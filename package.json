@@ -3,9 +3,6 @@
   "version": "0.90.0",
   "description": "简简单单翻译 - 支持 Chrome, Firefox, Android Firefox",
   "homepage": "https://github.com/saga/fanyi-extension#readme",
-  "bugs": {
-    "url": "https://github.com/saga/fanyi-extension/issues"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/saga/fanyi-extension.git"
