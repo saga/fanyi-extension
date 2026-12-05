@@ -230,6 +230,8 @@
                 <dt>Prompt 指纹</dt><dd>{{ entry.value.promptMetrics?.fingerprint || '—' }}</dd>
                 <dt>最终 System Prompt</dt><dd><pre>{{ entry.value.effectivePromptSnapshot?.systemPrompt || '旧记录未保存完整快照' }}</pre></dd>
                 <dt>最终 User Prompt</dt><dd><pre>{{ entry.value.effectivePromptSnapshot?.userPrompt || '旧记录未保存完整快照' }}</pre></dd>
+                <dt>最终 Schema</dt><dd><pre>{{ formatPromptSnapshot(entry.value.effectivePromptSnapshot?.schema) || '旧记录未保存完整快照' }}</pre></dd>
+                <dt>完整 SHA-256</dt><dd>{{ entry.value.effectivePromptSnapshot?.fingerprint || '旧记录未保存完整快照' }}</dd>
                 <dt>System Prompt 附加指令</dt><dd><pre>{{ entry.value.promptOverrides?.systemPromptAppendix || '未单独覆盖' }}</pre></dd>
                 <dt>User Prompt 模板</dt><dd><pre>{{ entry.value.promptOverrides?.userPromptTemplate || '沿用项目模板' }}</pre></dd>
                 <dt>开始 / 结束</dt><dd>{{ entry.value.startedAt ? formatDate(entry.value.startedAt) : '—' }} / {{ entry.value.finishedAt ? formatDate(entry.value.finishedAt) : '—' }}</dd>
@@ -387,6 +389,7 @@ const running = computed(() => isInProgress(activeComparison.value?.modelA?.stat
   isInProgress(activeComparison.value?.modelC?.status));
 const endpoint = computed(() => '/api/documents/projects/' + encodeURIComponent(props.projectId || '') + '/model-comparisons');
 function formatDate(value: string) { return value ? new Date(value).toLocaleString() : ''; }
+function formatPromptSnapshot(value: unknown) { return value == null ? '' : JSON.stringify(value, null, 2); }
 function formatTokens(value: unknown) {
   const number = Number(value);
   return value == null || !Number.isFinite(number) ? '未提供' : Math.max(0, Math.round(number)).toLocaleString();
