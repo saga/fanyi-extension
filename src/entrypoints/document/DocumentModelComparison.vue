@@ -124,7 +124,7 @@
 
       <section class="comparison-prompt-settings">
         <h4>本次对比 Prompt</h4>
-        <p class="muted small">公共指令默认对 A/B/C 生效；模型专属指令只追加到对应模型。User Prompt 模板可用 {{CONTENT}} 插入完整任务输入。留空则沿用项目当前模板。修改后保存，后续对比生效。</p>
+        <p class="muted small">公共指令默认对 A/B/C 生效；模型专属指令只追加到对应模型。User Prompt 模板可用 &#123;&#123;CONTENT&#125;&#125; 插入完整任务输入。留空则沿用项目当前模板。修改后保存，后续对比生效。</p>
         <label>
           <strong>公共 System Prompt 附加指令</strong>
           <textarea v-model="comparisonPrompts.sharedSystemPromptAppendix" rows="4" spellcheck="false"
@@ -220,6 +220,8 @@
                 <dt>Schema / 原文</dt><dd>{{ formatTokens(entry.value.promptMetrics?.schemaChars) }} / {{ formatTokens(entry.value.promptMetrics?.sourceChars) }} 字符</dd>
                 <dt>前文片段 / 上下文</dt><dd>{{ entry.value.promptMetrics?.precedingSegmentCount ?? '—' }} 段 / {{ formatTokens(entry.value.promptMetrics?.contextChars) }} 字符</dd>
                 <dt>Prompt 指纹</dt><dd>{{ entry.value.promptMetrics?.fingerprint || '—' }}</dd>
+                <dt>System Prompt 附加指令</dt><dd><pre>{{ entry.value.promptOverrides?.systemPromptAppendix || '未单独覆盖' }}</pre></dd>
+                <dt>User Prompt 模板</dt><dd><pre>{{ entry.value.promptOverrides?.userPromptTemplate || '沿用项目模板' }}</pre></dd>
                 <dt>开始 / 结束</dt><dd>{{ entry.value.startedAt ? formatDate(entry.value.startedAt) : '—' }} / {{ entry.value.finishedAt ? formatDate(entry.value.finishedAt) : '—' }}</dd>
               </dl>
             </details>
@@ -281,6 +283,7 @@ type ModelResult = {
   requestId?: string; sessionScope?: string; sessionId?: string | null;
   sessionFresh?: boolean; sessionMode?: string; cacheRetention?: string | null;
   promptMetrics?: { systemPromptChars?: number; userPromptChars?: number; schemaChars?: number; sourceChars?: number; precedingSegmentCount?: number; contextChars?: number; fingerprint?: string };
+  promptOverrides?: { systemPromptAppendix?: string; userPromptTemplate?: string };
 };
 type ComparisonRecord = {
   comparisonId: string; sourceRevisionId: string; segmentIds: string[];
