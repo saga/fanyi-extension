@@ -63,6 +63,12 @@ describe('三模型对比结果展示', () => {
     expect(template).toContain('v-model="modelB.effort"');
     expect(template).toContain('v-model="modelC.effort"');
     expect(template).toContain('models: activeModelChoices.value');
+    expect(template).toContain('保存 Prompt 配置');
+    expect(template).toContain('公共 System Prompt 附加指令');
+    expect(template).toContain('模型 A/B/C 独立 Prompt');
+    expect(template).toContain('getConfig, setConfig');
+    expect(template).toContain('promptOverrides?.systemPromptAppendix');
+
   });
 
   it('切换 Tab 不销毁对比面板，并保存/恢复对比 Tab', () => {
