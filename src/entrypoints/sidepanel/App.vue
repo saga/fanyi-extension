@@ -1,5 +1,5 @@
 <template>
-  <div class="chat-root">
+  <div class="chat-root" @pointerdown.capture="ensurePagePermissionsOnce">
     <!-- 顶部：页面来源 + 重新加载 -->
     <header class="chat-header">
       <div class="src">
@@ -12,10 +12,20 @@
       </button>
     </header>
 
-    <!-- 对话执行配置独立于网页/文档翻译配置；远端调用 Vocal Saga Cloud，本地调用 Literature Service。 -->
-    <details class="chat-settings" :open="!isMobile">
-      <summary>模型与权限 <span class="settings-summary">{{ backendSummary }} · {{ pagePermissionLabel }}{{ chatConfigIssues.length ? ' · 配置未完成' : '' }}</span></summary>
-      <section class="chat-controls">
+    <!-- 运行设置：默认收起，只保留一行摘要；权限自动申请，不再逐项勾选。 -->
+    <section class="chat-settings">
+      <button
+        class="settings-toggle"
+        type="button"
+        :aria-expanded="settingsOpen"
+        @click="settingsOpen = !settingsOpen"
+      >
+        <span class="settings-title">运行设置</span>
+        <span class="settings-summary">{{ backendSummary }} · {{ permissionSummary }}</span>
+        <span class="settings-chevron" aria-hidden="true">{{ settingsOpen ? '▴' : '▾' }}</span>
+      </button>
+
+      <div v-if="settingsOpen" class="chat-controls">
         <label>执行服务
           <select v-model="chatBackend" :disabled="streaming" @change="onBackendChange">
             <option value="translation">沿用网页翻译配置</option>
@@ -25,7 +35,25 @@
             <option value="api">直接调用模型 API</option>
           </select>
         </label>
-        <p v-if="chatBackend === 'translation'" class="field-hint">复用网页翻译的服务端地址、Provider 和 API Key，不需要另填远端服务 Token。</p>
+        <label>模型 ID
+          <input
+            v-model="chatModel"
+            :disabled="streaming"
+            list="chat-model-options"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="输入或选择模型 ID"
+            @change="saveChatSettings"
+          />
+          <datalist id="chat-model-options">
+            <option v-for="id in modelChoices" :key="id" :value="id" />
+          </datalist>
+        </label>
+        <p v-if="chatBackend === 'translation'" class="field-hint chat-wide">{{ translationRouteHint }}</p>
+        <p v-if="translationNeedsRemoteToken" class="field-hint chat-wide">
+          留空 Token 时只能使用 DeepSeek 或本机服务；填写后会复用 Vocal Saga 远端服务。
+        </p>
+
         <template v-if="chatBackend === 'api'">
           <label>API Provider
             <select v-model="chatProvider" :disabled="streaming" @change="onApiProviderChange">
@@ -42,88 +70,87 @@
             <input v-model="chatApiKey" type="password" :disabled="streaming" autocomplete="off" placeholder="输入 API Key" @change="saveChatSettings" />
           </label>
         </template>
-        <label>模型 ID
-          <select v-if="modelChoices.length" v-model="chatModel" :disabled="streaming" @change="saveChatSettings">
-            <option v-for="id in modelChoices" :key="id" :value="id">{{ id }}</option>
-          </select>
-          <input v-else v-model="chatModel" :disabled="streaming" placeholder="输入模型 ID" @change="saveChatSettings" />
-        </label>
-        <label>思考模式
-          <select v-model="chatThinkingMode" :disabled="streaming" @change="saveChatSettings">
-            <option value="disabled">关闭</option>
-            <option value="adaptive">自适应</option>
-            <option value="enabled">开启</option>
-          </select>
-        </label>
-        <label>思考强度
-          <select v-model="chatEffort" :disabled="streaming" @change="saveChatSettings">
-            <option value="low">低</option>
-            <option value="medium">中</option>
-            <option value="high">高</option>
-            <option value="xhigh">极高</option>
-          </select>
-        </label>
-        <label v-if="chatBackend === 'remote'" class="wide-field">远端服务 Token
-          <input v-model="remoteServiceToken" type="password" autocomplete="off" placeholder="Vocal Saga AUTH_KEY" @change="onRemoteTokenChange" />
-        </label>
-        <label v-if="chatBackend !== 'remote' && chatBackend !== 'translation' && chatBackend !== 'api' && availableSkills.length" class="wide-field">Agent Skills（服务端）
-          <select v-model="chatSkillIds" multiple :disabled="streaming" @change="saveChatSettings">
-            <option v-for="skill in availableSkills" :key="skill.id" :value="skill.id">{{ skill.name }}</option>
-          </select>
-        </label>
-        <div class="permission-status">
-          <span>网站访问：{{ pagePermissionLabel }}</span>
-          <span>浏览器控制：自动选择（{{ debuggerPermissionLabel }}）</span>
+
+        <details class="advanced-settings chat-wide">
+          <summary>高级参数</summary>
+          <div class="advanced-grid">
+            <label>思考模式
+              <select v-model="chatThinkingMode" :disabled="streaming" @change="saveChatSettings">
+                <option value="disabled">关闭</option>
+                <option value="adaptive">自适应</option>
+                <option value="enabled">开启</option>
+              </select>
+            </label>
+            <label>思考强度
+              <select v-model="chatEffort" :disabled="streaming" @change="saveChatSettings">
+                <option value="low">低</option>
+                <option value="medium">中</option>
+                <option value="high">高</option>
+                <option value="xhigh">极高</option>
+              </select>
+            </label>
+            <label v-if="chatBackend === 'remote'" class="wide-field">远端服务 Token
+              <input v-model="remoteServiceToken" type="password" autocomplete="off" placeholder="Vocal Saga AUTH_KEY" @change="onRemoteTokenChange" />
+            </label>
+            <label v-if="chatBackend !== 'remote' && chatBackend !== 'translation' && chatBackend !== 'api' && availableSkills.length" class="wide-field">Agent Skills（服务端）
+              <select v-model="chatSkillIds" multiple :disabled="streaming" @change="saveChatSettings">
+                <option v-for="skill in availableSkills" :key="skill.id" :value="skill.id">{{ skill.name }}</option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <p v-if="chatOptionsError" class="chat-options-error">{{ chatOptionsError }}</p>
+      </div>
+    </section>
+
+    <!-- 页面控制：自动运行，不再逐项勾选；高级数据工具按需展开。 -->
+    <section class="page-control-strip">
+      <div class="page-control-head">
+        <div class="page-control-copy">
+          <strong>页面控制</strong>
+          <span>{{ pageControlSummary }}</span>
         </div>
-      </section>
-    </details>
+        <button type="button" class="page-control-toggle" @click="togglePageControl">
+          {{ pageControlEnabled ? '自动运行中' : '已暂停' }}
+        </button>
+      </div>
+      <div v-if="pageControlEnabled" class="page-control-status">
+        <span>{{ pagePermissionLabel }}</span>
+        <span>DOM 读取{{ pageDomEnabled ? '已开启' : '未开启' }}</span>
+        <span>网络{{ pageNetworkEnabled ? '记录中' : '未记录' }}</span>
+        <span>Cookie{{ cookieRecords.length ? ` ${cookieRecords.length} 项` : '未读取' }}</span>
+      </div>
 
-    <details class="page-control-panel">
-      <summary>Page Control <span class="settings-summary">{{ pageControlEnabled ? '已启用' : '已关闭' }} · {{ pageControlSourceLabel }}</span></summary>
-      <section class="page-control-content">
-        <label class="page-control-master">
-          <input v-model="pageControlEnabled" type="checkbox" @change="onPageControlChange" />
-          启用当前网页的 Page Control
-        </label>
-        <p class="page-control-warning">只作用于当前对话来源标签页。网页操作仍采用固定工具和逐次确认，不开放任意 JavaScript / eval。</p>
-
-        <template v-if="pageControlEnabled">
-          <div class="page-control-row">
-            <label>
-              <input v-model="pageDomEnabled" type="checkbox" @change="onPageDomControlChange" />
-              网页 DOM 读取与操作
-            </label>
-            <span>{{ pageDomEnabled ? '已允许' : '关闭' }}</span>
-          </div>
-          <p class="page-control-help">开启后，Agent 可以按需读取可见内容、查找/高亮文字、滚动和点击页面控件。点击、提交等动作仍需单独批准；不支持任意脚本执行。</p>
-
-          <div class="page-control-row">
-            <label>
-              <input v-model="pageNetworkEnabled" type="checkbox" @change="onPageNetworkChange" />
-              网络请求捕获
-            </label>
-            <select v-model="pageNetworkMode" :disabled="!pageControlEnabled" @change="onPageNetworkModeChange">
-              <option value="auto">自动选择</option>
-              <option v-if="!isFirefox" value="cdp">CDP / Debugger</option>
-              <option value="webRequest">webRequest</option>
-            </select>
-          </div>
-          <p class="page-control-help">自动模式在 Chromium 优先使用 CDP，失败后降级；Firefox 使用 webRequest。CDP 可读取受支持的文本响应体、WebSocket 帧和 EventSource 消息；Chrome MV3 webRequest 通道主要提供请求元数据和请求体，不提供通用响应体或 WebSocket 帧读取。</p>
-          <div class="page-control-permissions">
-            <span>当前站点：{{ pagePermissionLabel }}</span>
-            <span>Debugger：{{ debuggerPermissionLabel }}</span>
-            <span>webRequest：{{ webRequestPermissionLabel }}</span>
-            <span>Cookie：{{ cookiePermissionLabel }}</span>
-          </div>
-          <p v-if="!isFirefox" class="page-control-help">Chrome 的 debugger 是安装期声明权限，不能通过 runtime optional permission 单独弹窗申请；实际 CDP attach/detach 由上面的网络开关控制。</p>
+      <details v-if="pageControlEnabled" class="page-tools">
+        <summary>页面工具与隐私 <span>{{ pageToolsSummary }}</span></summary>
+        <section class="page-control-content">
+          <p class="page-control-help">页面读取、查找、滚动和点击预览自动可用；点击、提交等动作仍需逐次确认。网络、Cookie、DOM 快照和页面存储只在本侧栏内存中显示，不会发送给模型。</p>
 
           <div class="page-control-section">
-            <strong>当前站点 Cookie（只读）</strong>
-            <div class="page-control-actions">
-              <button :disabled="!pageContext || cookieLoading" @click="readSiteCookies">{{ cookieLoading ? '读取中…' : cookiePermissionGranted ? '重新读取当前站点 Cookie' : '授权并读取当前站点 Cookie' }}</button>
-              <button :disabled="!cookiePermissionGranted" @click="disableCookieAccess">关闭 Cookie 访问</button>
+            <div class="page-control-section-head">
+              <strong>网络请求</strong>
+              <button type="button" @click="toggleNetworkCapture">{{ pageNetworkEnabled ? '停止并清除' : '开始记录' }}</button>
             </div>
-            <p class="page-control-help">仅查询当前页面 URL 匹配的 Cookie，包括 HttpOnly Cookie。值默认隐藏，按需逐条显示；数据只在侧栏内存中展示，不写入聊天历史，也不会发送给模型。</p>
+            <p class="page-control-help">自动选择 CDP 或 webRequest；最多保留 150 条请求，每个正文最多 32 KB，并对凭证字段脱敏。</p>
+            <p v-if="networkError" class="network-error">{{ networkError }}</p>
+            <div class="network-list">
+              <button v-for="item in networkSnapshot.requests" :key="item.id" @click="selectedNetworkId = item.id" :class="{ selected: selectedNetworkId === item.id }">
+                <b>{{ item.method }}</b><span>{{ item.status || item.error || '…' }}</span><span>{{ networkLabel(item.url) }}</span>
+              </button>
+              <p v-if="!networkSnapshot.requests.length">暂无网络记录。</p>
+            </div>
+            <pre v-if="selectedNetworkRequest">{{ JSON.stringify(selectedNetworkRequest, null, 2) }}</pre>
+          </div>
+
+          <div class="page-control-section">
+            <div class="page-control-section-head">
+              <strong>当前站点 Cookie（只读）</strong>
+              <div class="page-control-actions">
+                <button :disabled="!pageContext || cookieLoading" @click="readSiteCookies">{{ cookieLoading ? '读取中…' : cookieRecords.length ? '重新读取' : '读取 Cookie' }}</button>
+                <button v-if="cookieRecords.length" @click="clearCookieAccess">清除显示</button>
+              </div>
+            </div>
+            <p class="page-control-help">仅查询当前页面 URL 匹配的 Cookie，包括 HttpOnly；值默认隐藏，不写入历史，也不会发送给模型。</p>
             <p v-if="cookieError" class="network-error">{{ cookieError }}</p>
             <div v-if="cookieRecords.length" class="cookie-list">
               <div v-for="cookie in cookieRecords" :key="cookieKey(cookie)" class="cookie-row">
@@ -136,15 +163,15 @@
                 <button @click="toggleCookieReveal(cookie)">{{ revealedCookieKeys.has(cookieKey(cookie)) ? '隐藏' : '显示' }}</button>
               </div>
             </div>
-            <p v-else-if="cookiePermissionGranted && !cookieLoading" class="page-control-help">当前页面 URL 没有可读取的 Cookie，或浏览器未返回匹配项。</p>
+            <p v-else-if="!cookieLoading" class="page-control-help">尚未读取，或当前页面没有可读取的 Cookie。</p>
           </div>
 
           <div class="page-control-section">
-            <strong>完整 DOM 快照</strong>
-            <button :disabled="!pageDomEnabled || !pageContext || pageDomLoading" @click="capturePageDom">
-              {{ pageDomLoading ? '读取中…' : '读取当前页面 DOM' }}
-            </button>
-            <p class="page-control-help">读取当前页面 documentElement.outerHTML，最多保留 300 KB；快照可能包含页面中的个人信息，只在侧栏内存中显示，不进入聊天上下文。</p>
+            <div class="page-control-section-head">
+              <strong>完整 DOM 快照</strong>
+              <button :disabled="!pageDomEnabled || !pageContext || pageDomLoading" @click="capturePageDom">{{ pageDomLoading ? '读取中…' : '读取当前页面 DOM' }}</button>
+            </div>
+            <p class="page-control-help">读取当前页面 documentElement.outerHTML，最多保留 300 KB；快照可能包含个人信息，只在侧栏内存中显示。</p>
             <p v-if="pageDomError" class="network-error">{{ pageDomError }}</p>
             <details v-if="pageDomSnapshot" class="page-dom-preview">
               <summary>查看 DOM（原始 {{ pageDomSnapshot.originalLength }} 字节{{ pageDomSnapshot.truncated ? '，已截断至 300 KB' : '' }}）</summary>
@@ -153,9 +180,11 @@
           </div>
 
           <div class="page-control-section">
-            <strong>页面存储</strong>
-            <button :disabled="!pageDomEnabled || !pageContext || pageStorageLoading" @click="capturePageStorage">{{ pageStorageLoading ? '读取中…' : '读取 localStorage / sessionStorage' }}</button>
-            <p class="page-control-help">只读取当前页面 Origin 的 localStorage 和当前顶层标签页 sessionStorage。值默认遮蔽，只在侧栏内存中展示；不会保存到历史或发送给模型。</p>
+            <div class="page-control-section-head">
+              <strong>页面存储</strong>
+              <button :disabled="!pageDomEnabled || !pageContext || pageStorageLoading" @click="capturePageStorage">{{ pageStorageLoading ? '读取中…' : '读取 localStorage / sessionStorage' }}</button>
+            </div>
+            <p class="page-control-help">只读取当前 Origin 的 localStorage 和当前顶层标签页 sessionStorage；值默认遮蔽，只在侧栏内存中展示。</p>
             <p v-if="pageStorageError" class="network-error">{{ pageStorageError }}</p>
             <div v-if="pageStorageSnapshot" class="storage-preview">
               <details>
@@ -177,30 +206,13 @@
               <p v-if="pageStorageSnapshot.truncated" class="page-control-help">数据已达到 100 KB 上限并截断。</p>
             </div>
           </div>
-        </template>
-      </section>
-    </details>
+        </section>
+      </details>
+    </section>
 
-    <details class="network-panel">
-      <summary>网络请求 <span class="settings-summary">{{ networkSnapshot.active ? networkModeLabel + ' 采集中' : networkError ? '采集不可用' : '手动关闭' }} · {{ networkSnapshot.requests.length }} 条</span></summary>
-      <section class="network-inspector">
-        <div class="network-toolbar"><button @click="clearNetworkCapture">清空</button></div>
-        <p class="network-help">只在 Page Control 启用并打开“网络请求捕获”后开始。范围限定当前来源标签页；最多保留 150 条请求，每个正文最多 32 KB，并对凭证字段脱敏。浏览器内部/受保护请求仍可能不可见。</p>
-        <p v-if="networkError" class="network-error">{{ networkError }}</p>
-        <div class="network-list">
-          <button v-for="item in networkSnapshot.requests" :key="item.id" @click="selectedNetworkId = item.id" :class="{ selected: selectedNetworkId === item.id }">
-            <b>{{ item.method }}</b><span>{{ item.status || item.error || '…' }}</span><span>{{ networkLabel(item.url) }}</span>
-          </button>
-          <p v-if="!networkSnapshot.requests.length">没有缓存的网络请求。</p>
-        </div>
-        <pre v-if="selectedNetworkRequest">{{ JSON.stringify(selectedNetworkRequest, null, 2) }}</pre>
-      </section>
-    </details>
-
-    <div v-if="chatConfigIssues.length" class="banner config-warning" role="alert">
-      对话配置未完成：{{ chatConfigIssues.join('；') }}
+    <div v-if="chatConfigIssues.length || chatOptionsError" class="banner config-warning" role="alert">
+      {{ chatConfigIssues.length ? '配置提示：' + chatConfigIssues.join('；') : chatOptionsError }}
     </div>
-    <div v-if="chatOptionsError" class="banner config-error" role="alert">{{ chatOptionsError }}</div>
 
     <!-- KV Cache 命中率指示（多轮时 system 前缀命中缓存，输入 token 大幅下降） -->
     <div v-if="usageText" class="usage-hint">{{ usageText }}</div>
@@ -208,7 +220,9 @@
     <!-- 提示条 -->
     <div v-if="status === 'error'" class="banner error">
       {{ errorMsg }}
-      <div class="banner-hint">请检查所选执行服务、模型配置及远端 Token / 本机 Literature Service 是否可用。</div>
+      <div class="banner-hint">
+        如果当前页面受浏览器保护，可直接粘贴正文继续对话；模型配置问题请展开“运行设置”。
+      </div>
     </div>
     <div v-else-if="status === 'loading'" class="banner">正在读取当前页面内容…</div>
     <div v-else-if="pageContext" class="banner ok">
@@ -317,7 +331,8 @@ import type { PageActionResult } from '@/entrypoints/utils/pageScriptExecution';
 import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
 import { createChatHistoryKey as historyKey } from './chatHistory';
 import { CHAT_API_DEFAULTS, validateChatApiSettings } from '@/entrypoints/service/chatApi';
-import { buildChatModelChoices } from '@/entrypoints/utils/chatModelChoices';
+import { buildChatModelChoices, defaultTranslationModel, isModelForOtherProvider, translationProviderModelChoices } from '@/entrypoints/utils/chatModelChoices';
+import { isRemoteChatProvider } from '@/entrypoints/utils/chatRouting';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -387,8 +402,9 @@ interface PendingAgentTool {
 
 const pageContext = ref<PageContext | null>(null);
 const resolvedSourceTabId = ref<number | undefined>(undefined);
-const pageControlEnabled = ref(false);
-const pageDomEnabled = ref(false);
+// 页面控制默认自动运行；用户暂停时才关闭。内部不再拆成多个勾选项。
+const pageControlEnabled = ref(true);
+const pageDomEnabled = ref(true);
 const pageNetworkEnabled = ref(false);
 const pageNetworkMode = ref<NetworkCapturePreference>('auto');
 const cookiePermissionGranted = ref(false);
@@ -416,12 +432,6 @@ let networkCaptureStartPromise: Promise<void> | null = null;
 let networkCaptureStartTabId: number | null = null;
 let agentToolHeartbeatTimer: number | null = null;
 const selectedNetworkRequest = computed<NetworkRequestRecord | null>(() => networkSnapshot.value.requests.find((item) => item.id === selectedNetworkId.value) ?? networkSnapshot.value.requests[0] ?? null);
-const networkModeLabel = computed(() => {
-  const mode = networkSnapshot.value.mode;
-  if (mode === 'chromium-cdp') return 'CDP';
-  if (mode === 'chromium-webRequest' || mode === 'firefox-webRequest') return 'webRequest';
-  return '自动控制';
-});
 const status = ref<'loading' | 'ready' | 'error'>('loading');
 const errorMsg = ref('');
 const messages = ref<ChatTurn[]>([]);
@@ -443,6 +453,9 @@ const debuggerPermissionState = ref<'checking' | 'granted' | 'missing' | 'unsupp
 const chatModel = ref('');
 const translationProvider = ref<Config['provider']>('deepseek');
 const translationApiKey = ref('');
+const translationUseLocalAgent = ref(false);
+const translationLocalProvider = ref<Config['localAgentProvider']>('workbuddy');
+const settingsOpen = ref(false);
 const chatThinkingMode = ref<'disabled' | 'adaptive' | 'enabled'>('adaptive');
 const chatEffort = ref<'low' | 'medium' | 'high' | 'xhigh'>('medium');
 const chatSkillIds = ref<string[]>([]);
@@ -458,22 +471,44 @@ const agentCredentialArtifact = ref<AgentToolArtifact | null>(null);
 const agentCredentialCopied = ref(false);
 
 
-const isMobile = computed(() => window.matchMedia?.('(max-width: 640px)').matches ?? false);
 const isFirefox = computed(() => typeof (browser.runtime as any).getBrowserInfo === 'function');
 const pageControlSourceLabel = computed(() => {
   try { return pageContext.value?.url ? new URL(pageContext.value.url).host : '无来源页面'; }
   catch { return '无来源页面'; }
 });
-const webRequestPermissionLabel = computed(() => ({
-  checking: '检查中', granted: '已授权', missing: '未授权', unsupported: '不支持',
-}[webRequestPermissionState.value]));
-const cookiePermissionLabel = computed(() => ({
-  checking: '检查中', granted: '已授权', missing: '未授权', unsupported: '不支持',
-}[cookiePermissionState.value]));
+const translationRouteLabel = computed(() => {
+  if (translationUseLocalAgent.value) {
+    return `本机 ${translationLocalProvider.value === 'opencode' ? 'OpenCode' : 'Workbuddy'}`;
+  }
+  return translationProvider.value === 'deepseek'
+    ? 'DeepSeek'
+    : `服务端 ${translationProvider.value}`;
+});
+
+/** Vocal Saga 对话代理支持的后端；与 background.ts 的翻译路由共用同一份判断。 */
+const translationRemoteSupported = computed(() => isRemoteChatProvider(translationProvider.value));
 const backendSummary = computed(() => chatBackend.value === 'api'
-  ? `${chatProvider.value} · ${chatModel.value || '未选择模型'}`
-  : chatBackend.value === 'translation' ? `沿用翻译配置 · ${chatModel.value || '默认模型'}`
+  ? `${chatProvider.value} · ${chatModel.value || '默认模型'}`
+  : chatBackend.value === 'translation' ? `沿用翻译 · ${translationRouteLabel.value} · ${chatModel.value || '默认模型'}`
   : chatBackend.value === 'remote' ? 'Vocal Saga' : chatBackend.value === 'workbuddy' ? 'Workbuddy' : chatBackend.value === 'opencode' ? 'OpenCode' : '模型 API');
+const translationNeedsRemoteToken = computed(() =>
+  chatBackend.value === 'translation'
+  && !translationUseLocalAgent.value
+  && translationRemoteSupported.value
+  && translationProvider.value !== 'deepseek'
+  && !remoteServiceToken.value.trim());
+const translationRouteHint = computed(() => {
+  if (translationUseLocalAgent.value) {
+    return `复用网页翻译的本机 ${translationLocalProvider.value === 'opencode' ? 'OpenCode' : 'Workbuddy'} 服务和模型，不会切到云端。`;
+  }
+  if (translationProvider.value === 'deepseek') {
+    return '复用网页翻译的服务端地址和 DeepSeek API Key，不需要另填远端 Token。';
+  }
+  if (translationRemoteSupported.value) {
+    return `复用网页翻译的 ${translationProvider.value} 配置；该 Provider 的 Key 由服务端托管，对话通过 Vocal Saga 远端服务调用。`;
+  }
+  return `网页翻译使用的 ${translationProvider.value} 目前不能用于网页对话；请改用 DeepSeek、OpenRouter、NVIDIA 或本机服务。`;
+});
 const chatConfigIssues = computed(() => {
   if (chatBackend.value === 'api') {
     return validateChatApiSettings({
@@ -485,13 +520,20 @@ const chatConfigIssues = computed(() => {
   }
   if (chatBackend.value === 'remote') return remoteServiceToken.value.trim() ? [] : ['尚未填写 Vocal Saga 远端服务 Token'];
   if (chatBackend.value === 'translation') {
-    const issues: string[] = [];
-    if (translationProvider.value !== 'deepseek') issues.push('网页翻译当前使用的 Provider 不支持沿用 Key，请改用 DeepSeek 或其他执行服务');
-    if (!translationApiKey.value.trim()) issues.push('尚未填写网页翻译的 DeepSeek API Key');
-    return issues;
+    if (translationUseLocalAgent.value) return [];
+    if (translationProvider.value === 'deepseek') {
+      return translationApiKey.value.trim() ? [] : ['网页翻译尚未填写 DeepSeek API Key'];
+    }
+    if (!translationRemoteSupported.value) {
+      return [`网页翻译使用的 ${translationProvider.value} 暂不支持网页对话，请改用 DeepSeek、OpenRouter、NVIDIA 或本机服务`];
+    }
+    return remoteServiceToken.value.trim() ? [] : [`网页翻译使用的 ${translationProvider.value} 由服务端托管，对话需要 Vocal Saga Token`];
   }
   return [];
 });
+const pageControlSummary = computed(() => `${pageControlSourceLabel.value} · ${pagePermissionLabel.value}`);
+const pageToolsSummary = computed(() => `网络 ${networkSnapshot.value.requests.length} 条 · Cookie ${cookieRecords.value.length} 项`);
+
 const pagePermissionLabel = computed(() => {
   if (pagePermissionState.value === 'unknown') {
     return pageContext.value?.url || resolvedSourceTabId.value != null
@@ -504,6 +546,7 @@ const pagePermissionLabel = computed(() => {
     missing: '未获得全站访问权限',
   } as const)[pagePermissionState.value];
 });
+const permissionSummary = computed(() => `${pagePermissionLabel.value}${debuggerPermissionState.value === 'granted' && !isFirefox.value ? ' · 页面控制已就绪' : ''}`);
 
 /** 手动输入提示要说明当前实际卡在哪一步，不能对无来源页也宣称已尝试三种读取通道。 */
 const manualContextHint = computed(() => {
@@ -554,6 +597,8 @@ async function loadChatOptions() {
   const config = await getConfig();
   translationProvider.value = config.provider || 'deepseek';
   translationApiKey.value = config.deepseekApiKey || '';
+  translationUseLocalAgent.value = !!config.useLocalAgent;
+  translationLocalProvider.value = config.localAgentProvider || 'workbuddy';
   const storedBackend = config.chatBackend || 'translation';
   // 旧配置选了远端服务但没填 Token，这条链路从来发不出请求；自动切到可工作的翻译配置。
   chatBackend.value = storedBackend === 'remote' && !config.remoteServiceToken && config.deepseekApiKey
@@ -569,9 +614,19 @@ async function loadChatOptions() {
   const savedModel = config.chatModel || '';
   const obsoleteDefaultModel = (chatProvider.value === 'deepseek' && ['deepseek-chat', 'deepseek-v4-flash'].includes(savedModel))
     || (chatProvider.value === 'gemini' && savedModel === 'gemini-2.5-flash');
+  const translationModelProvider = translationUseLocalAgent.value
+    ? (translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy')
+    : translationProvider.value;
+  const localAgentModel = config.localAgentModel && config.localAgentModel !== 'auto' ? config.localAgentModel : '';
+  const defaultTranslation = translationUseLocalAgent.value
+    ? localAgentModel
+    : defaultTranslationModel(translationProvider.value);
   chatModel.value = chatBackend.value === 'api'
     ? (!savedModel || obsoleteDefaultModel ? CHAT_API_DEFAULTS[chatProvider.value].model : savedModel)
-    : savedModel;
+    : chatBackend.value === 'translation'
+      ? (!savedModel || isModelForOtherProvider(savedModel, translationModelProvider)
+        ? defaultTranslation : savedModel)
+      : savedModel;
   chatThinkingMode.value = config.chatThinkingMode || 'adaptive';
   chatEffort.value = config.chatEffort || 'medium';
   chatSkillIds.value = config.chatSkillIds || [];
@@ -583,13 +638,30 @@ async function refreshChatOptions() {
   availableModels.value = [];
   availableSkills.value = [];
   chatOptionsError.value = '';
+  const applyTranslationSuggestions = () => {
+    const provider = translationUseLocalAgent.value
+      ? (translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy')
+      : translationProvider.value;
+    availableModels.value = translationProviderModelChoices(provider, chatModel.value)
+      .map((id) => ({ id }));
+  };
   try {
     if (chatBackend.value === 'api') {
       const defaults = CHAT_API_DEFAULTS[chatProvider.value];
       availableModels.value = defaults.model ? [{ id: defaults.model }] : [];
       return;
     }
+    if (chatBackend.value === 'translation' && translationUseLocalAgent.value) {
+      await loadLocalAgentOptions(translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy');
+      return;
+    }
+    if (chatBackend.value === 'translation' && translationProvider.value !== 'deepseek') {
+      // 服务端 /api/v1/models 只返回 DeepSeek 目录，不能拿来代表其他 Provider。
+      applyTranslationSuggestions();
+      return;
+    }
     if (chatBackend.value === 'remote' || chatBackend.value === 'translation') {
+      applyTranslationSuggestions();
       const config = await getConfig();
       const token = chatBackend.value === 'remote'
         ? (remoteServiceToken.value.trim() || config.remoteServiceToken) : '';
@@ -599,28 +671,39 @@ async function refreshChatOptions() {
       });
       if (!response.ok) throw new Error('Vocal Saga 模型目录请求失败：HTTP ' + response.status);
       const data = await response.json() as { data?: Array<{ id?: string }> };
-      availableModels.value = (data.data || []).filter((item): item is { id: string } => typeof item.id === 'string');
-    } else {
-      const config = await getConfig();
-      const base = (config.localAgentUrl || 'http://127.0.0.1:8789').replace(/\/+$/, '');
-      const headers: Record<string, string> = config.localAgentToken ? { Authorization: 'Bearer ' + config.localAgentToken } : {};
-      const [capabilityResponse, skillResponse] = await Promise.all([
-        fetch(base + '/api/agent/capabilities', { headers }),
-        fetch(base + '/api/agent/skills', { headers }),
-      ]);
-      if (!capabilityResponse.ok) throw new Error('Literature Service 能力目录请求失败：HTTP ' + capabilityResponse.status);
-      if (!skillResponse.ok) throw new Error('Literature Service Skill 目录请求失败：HTTP ' + skillResponse.status);
-      const capabilities = await capabilityResponse.json() as { providers?: Array<{ id: string; models?: Array<{ id: string }> }> };
-      const skills = await skillResponse.json() as { skills?: Array<{ id: string; name: string; description: string }> };
-      const provider = capabilities.providers?.find((item) => item.id === chatBackend.value);
-      availableModels.value = provider?.models || [];
-      availableSkills.value = skills.skills || [];
-      if (chatSkillIds.value.some((id) => !availableSkills.value.some((skill) => skill.id === id))) {
-        chatSkillIds.value = chatSkillIds.value.filter((id) => availableSkills.value.some((skill) => skill.id === id));
+      const catalog = (data.data || []).filter((item): item is { id: string } => typeof item.id === 'string');
+      if (chatBackend.value === 'translation') {
+        const merged = [...availableModels.value];
+        for (const model of catalog) if (!merged.some((item) => item.id === model.id)) merged.push(model);
+        availableModels.value = merged;
+      } else {
+        availableModels.value = catalog;
       }
+    } else {
+      await loadLocalAgentOptions(chatBackend.value);
     }
   } catch (error) {
     chatOptionsError.value = error instanceof Error ? error.message : String(error);
+  }
+}
+
+async function loadLocalAgentOptions(provider: 'workbuddy' | 'opencode') {
+  const config = await getConfig();
+  const base = (config.localAgentUrl || 'http://127.0.0.1:8789').replace(/\/+$/, '');
+  const headers: Record<string, string> = config.localAgentToken ? { Authorization: 'Bearer ' + config.localAgentToken } : {};
+  const [capabilityResponse, skillResponse] = await Promise.all([
+    fetch(base + '/api/agent/capabilities', { headers }),
+    fetch(base + '/api/agent/skills', { headers }),
+  ]);
+  if (!capabilityResponse.ok) throw new Error('Literature Service 能力目录请求失败：HTTP ' + capabilityResponse.status);
+  if (!skillResponse.ok) throw new Error('Literature Service Skill 目录请求失败：HTTP ' + skillResponse.status);
+  const capabilities = await capabilityResponse.json() as { providers?: Array<{ id: string; models?: Array<{ id: string }> }> };
+  const skills = await skillResponse.json() as { skills?: Array<{ id: string; name: string; description: string }> };
+  const capability = capabilities.providers?.find((item) => item.id === provider);
+  availableModels.value = capability?.models || [];
+  availableSkills.value = skills.skills || [];
+  if (chatSkillIds.value.some((id) => !availableSkills.value.some((skill) => skill.id === id))) {
+    chatSkillIds.value = chatSkillIds.value.filter((id) => availableSkills.value.some((skill) => skill.id === id));
   }
 }
 
@@ -635,7 +718,14 @@ async function onBackendChange() {
     chatModel.value = defaults.model;
     chatApiBaseUrl.value = defaults.baseUrl;
   } else if (chatBackend.value === 'translation') {
-    chatModel.value = 'deepseek-v4-flash';
+    // 跟随网页翻译实际 Provider；本机模式跟随本机服务模型。
+    const config = await getConfig();
+    translationProvider.value = config.provider || 'deepseek';
+    translationUseLocalAgent.value = !!config.useLocalAgent;
+    translationLocalProvider.value = config.localAgentProvider || 'workbuddy';
+    chatModel.value = translationUseLocalAgent.value
+      ? (config.localAgentModel && config.localAgentModel !== 'auto' ? config.localAgentModel : '')
+      : defaultTranslationModel(translationProvider.value);
   } else {
     chatModel.value = '';
   }
@@ -746,17 +836,6 @@ async function ensureNetworkCapture() {
   }
 }
 
-async function clearNetworkCapture() {
-  try {
-    const response = await browser.runtime.sendMessage({ action: 'networkCaptureClear' }) as NetworkCaptureCommandResponse;
-    if (!response.success) throw new Error(response.error);
-    networkSnapshot.value = response.snapshot;
-    selectedNetworkId.value = '';
-  } catch (error) {
-    networkError.value = error instanceof Error ? error.message : String(error);
-  }
-}
-
 function normalizePageUrl(value: string): string {
   const url = new URL(value);
   url.hash = '';
@@ -796,7 +875,7 @@ function toggleStorageReveal(key: string) {
   revealedStorageKeys.value = next;
 }
 
-async function stopNetworkCapture(revokePermission = true) {
+async function stopNetworkCapture() {
   try {
     const stopped = await browser.runtime.sendMessage({ action: 'networkCaptureStop' }) as NetworkCaptureCommandResponse;
     if (!stopped.success) throw new Error(stopped.error);
@@ -807,22 +886,33 @@ async function stopNetworkCapture(revokePermission = true) {
   } catch (error) {
     networkError.value = error instanceof Error ? error.message : String(error);
   }
-  if (revokePermission) {
-    try {
-      if (isFirefox.value) {
-        await browser.permissions.remove({ permissions: ['webRequest', 'webRequestBlocking'] });
-      } else {
-        await browser.permissions.remove({ permissions: ['webRequest'] });
-      }
-      webRequestPermissionState.value = 'missing';
-    } catch {
-      /* A browser may refuse to remove a permission declared by another feature. */
+}
+
+/**
+ * 页面控制所需的权限在安装时声明；升级用户如果仍然缺少权限，在第一次点击时
+ * 一次性申请全部权限。绝不把 Cookie / 网络 / 站点访问拆成多个勾选项。
+ */
+let pagePermissionRequested = false;
+async function ensurePagePermissionsOnce() {
+  if (pagePermissionRequested) return;
+  pagePermissionRequested = true;
+  const required: Array<'cookies' | 'webRequest' | 'webRequestBlocking'> = ['cookies', 'webRequest'];
+  if (isFirefox.value) required.push('webRequestBlocking');
+  try {
+    const missing: Array<'cookies' | 'webRequest' | 'webRequestBlocking'> = [];
+    for (const permission of required) {
+      if (!(await browser.permissions.contains({ permissions: [permission] }))) missing.push(permission);
     }
+    if (missing.length) await browser.permissions.request({ permissions: missing });
+  } catch {
+    /* 用户拒绝或浏览器不支持时，页面读取与对话仍然可用。 */
   }
+  await refreshPermissionStatus();
 }
 
 async function onPageControlChange() {
   if (pageControlEnabled.value) {
+    pageDomEnabled.value = true;
     await refreshPermissionStatus();
     return;
   }
@@ -833,74 +923,33 @@ async function onPageControlChange() {
   pageNetworkEnabled.value = false;
   clearCookieSnapshot();
   clearPageSnapshots();
-  await stopNetworkCapture(true);
-  await disableCookieAccess();
+  await stopNetworkCapture();
 }
 
-async function onPageDomControlChange() {
-  pageDomError.value = '';
-  if (!pageDomEnabled.value) {
-    pageDomEpoch += 1;
-    if (pendingAgentTool.value?.request.tool.startsWith('page.')) rejectAgentTool();
-    clearPageSnapshots();
+async function togglePageControl() {
+  pageControlEnabled.value = !pageControlEnabled.value;
+  if (pageControlEnabled.value) {
+    await ensurePagePermissionsOnce();
+    await onPageControlChange();
+    return;
+  }
+  await onPageControlChange();
+}
+
+async function toggleNetworkCapture() {
+  if (pageNetworkEnabled.value) {
+    pageNetworkEnabled.value = false;
+    await stopNetworkCapture();
     return;
   }
   if (!pageControlEnabled.value) {
-    pageDomEnabled.value = false;
-    pageDomError.value = '请先启用 Page Control。';
+    pageControlEnabled.value = true;
+    pageDomEnabled.value = true;
   }
-}
-
-async function requestNetworkPermissions(): Promise<boolean> {
-  if (pageNetworkMode.value === 'cdp') return debuggerPermissionState.value === 'granted';
-  try {
-    // Must be called directly from the user's Page Control interaction.
-    const granted = isFirefox.value
-      ? await browser.permissions.request({ permissions: ['webRequest', 'webRequestBlocking'] })
-      : await browser.permissions.request({ permissions: ['webRequest'] });
-    webRequestPermissionState.value = granted ? 'granted' : 'missing';
-    return granted;
-  } catch (error) {
-    networkError.value = error instanceof Error ? error.message : String(error);
-    webRequestPermissionState.value = 'missing';
-    return false;
-  }
-}
-
-async function onPageNetworkChange() {
-  if (!pageControlEnabled.value) {
-    pageNetworkEnabled.value = false;
-    return;
-  }
-  if (!pageNetworkEnabled.value) {
-    await stopNetworkCapture(true);
-    return;
-  }
-  const granted = await requestNetworkPermissions();
-  if (!granted) {
-    if (!isFirefox.value && pageNetworkMode.value === 'auto' && debuggerPermissionState.value === 'granted') {
-      // webRequest is optional; continue with CDP only if its install-time permission exists.
-      pageNetworkMode.value = 'cdp';
-      await ensureNetworkCapture();
-    } else {
-      pageNetworkEnabled.value = false;
-      networkError.value = '未授予网络捕获所需权限，已保持关闭。';
-    }
-    return;
-  }
+  pageNetworkEnabled.value = true;
+  networkError.value = '';
   await ensureNetworkCapture();
-}
-
-async function onPageNetworkModeChange() {
-  if (!pageNetworkEnabled.value || !pageControlEnabled.value) return;
-  const granted = await requestNetworkPermissions();
-  if (!granted) {
-    pageNetworkEnabled.value = false;
-    await stopNetworkCapture(true);
-    networkError.value = '所选网络通道的权限未获批准。';
-    return;
-  }
-  await ensureNetworkCapture();
+  if (!networkSnapshot.value.active || networkError.value) pageNetworkEnabled.value = false;
 }
 
 async function readSiteCookies() {
@@ -922,18 +971,14 @@ async function readSiteCookies() {
 
   cookieLoading.value = true;
   cookieError.value = '';
-  // This must be the first asynchronous browser API call from the click handler.
+  // 权限通常是安装期声明的；旧安装缺少时才在当前点击中一次性补授权。
   try {
-    const granted = await browser.permissions.request({ permissions: ['cookies'] });
-    if (!granted) throw new Error('未授予 Cookie 访问权限。');
-    if (requestEpoch !== pageControlEpoch || !pageControlEnabled.value) {
-      if (!pageControlEnabled.value) {
-        await browser.permissions.remove({ permissions: ['cookies'] }).catch(() => false);
-        cookiePermissionGranted.value = false;
-        cookiePermissionState.value = 'missing';
-      }
-      return;
+    const hasPermission = await browser.permissions.contains({ permissions: ['cookies'] });
+    if (!hasPermission) {
+      const granted = await browser.permissions.request({ permissions: ['cookies'] });
+      if (!granted) throw new Error('未授予 Cookie 访问权限。');
     }
+    if (requestEpoch !== pageControlEpoch || !pageControlEnabled.value) return;
     cookiePermissionGranted.value = true;
     cookiePermissionState.value = 'granted';
 
@@ -969,15 +1014,8 @@ async function readSiteCookies() {
   }
 }
 
-async function disableCookieAccess() {
+function clearCookieAccess() {
   clearCookieSnapshot();
-  cookiePermissionGranted.value = false;
-  try {
-    await browser.permissions.remove({ permissions: ['cookies'] });
-    cookiePermissionState.value = 'missing';
-  } catch (error) {
-    cookieError.value = error instanceof Error ? error.message : String(error);
-  }
 }
 
 async function capturePageDom() {
@@ -1052,7 +1090,7 @@ async function loadContext(preferredTabId?: number, restoreHistory = true) {
   pageDomEpoch += 1;
   resolvedSourceTabId.value = preferredTabId ?? getSourceTabId();
   if (networkSnapshot.value.active && networkSnapshot.value.tabId !== resolvedSourceTabId.value) {
-    await stopNetworkCapture(false);
+    await stopNetworkCapture();
   }
   clearCookieSnapshot();
   clearPageSnapshots();
@@ -1069,6 +1107,8 @@ async function loadContext(preferredTabId?: number, restoreHistory = true) {
     if (resp.success) {
       pageContext.value = resp.context;
       resolvedSourceTabId.value = resp.tabId ?? getSourceTabId();
+      // 页面控制随页面上下文自动启用；用户暂停后不再自动打开。
+      if (pageControlEnabled.value) pageDomEnabled.value = true;
       clearCookieSnapshot();
       clearPageSnapshots();
       void refreshPermissionStatus();
@@ -1176,6 +1216,7 @@ async function initChat() {
   const restored = await loadHistory();
   if (restored && pageContext.value) {
     status.value = 'ready';
+    if (pageControlEnabled.value) pageDomEnabled.value = true;
     void refreshPermissionStatus();
     void ensureNetworkCapture();
   } else {
@@ -2208,23 +2249,12 @@ onUnmounted(() => {
   background: #91caff;
   cursor: default;
 }
-.page-control-panel { border-bottom: 1px solid #ececec; max-height: min(55dvh, 520px); overflow: auto; }
-.page-control-panel > summary { padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
 .page-control-content { padding: 0 12px 12px; }
-.page-control-master, .page-control-row { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 12px; color: #262626; }
-.page-control-master { font-weight: 600; border-bottom: 1px solid #f0f0f0; }
-.page-control-row { justify-content: space-between; flex-wrap: wrap; }
-.page-control-row label { display: inline-flex; align-items: center; gap: 7px; }
-.page-control-row select { min-width: 130px; max-width: 48%; padding: 5px 7px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; }
-.page-control-row span { color: #8c8c8c; font-size: 11px; }
-.page-control-warning { margin: 7px 0; color: #ad6800; font-size: 11px; }
 .page-control-help { margin: 5px 0 8px; color: #8c8c8c; font-size: 11px; line-height: 1.5; }
-.page-control-permissions { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 5px 0 8px; color: #595959; font-size: 11px; }
 .page-control-section { margin-top: 10px; padding-top: 9px; border-top: 1px solid #f0f0f0; }
-.page-control-section > strong { display: block; margin-bottom: 7px; font-size: 12px; }
 .page-control-actions { display: flex; flex-wrap: wrap; gap: 7px; }
-.page-control-actions button, .page-control-section > button { padding: 5px 9px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; color: #262626; font-size: 11px; }
-.page-control-actions button:disabled, .page-control-section > button:disabled { opacity: .5; }
+.page-control-actions button { padding: 5px 9px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; color: #262626; font-size: 11px; }
+.page-control-actions button:disabled { opacity: .5; }
 .cookie-list { max-height: 180px; overflow: auto; border: 1px solid #eee; border-radius: 6px; }
 .cookie-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items: center; gap: 7px; padding: 7px; border-bottom: 1px solid #f3f3f3; }
 .cookie-meta { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -2242,19 +2272,13 @@ onUnmounted(() => {
 .storage-row strong { min-width: 0; overflow-wrap: anywhere; font-size: 10px; }
 .storage-row code { min-width: 0; overflow-wrap: anywhere; color: #595959; font-size: 10px; }
 .storage-row button { padding: 3px 6px; border: 1px solid #d9d9d9; border-radius: 5px; background: #fff; font-size: 10px; }
-.network-panel { border-bottom: 1px solid #ececec; max-height: min(45dvh, 420px); overflow: auto; }
-.network-panel > summary { padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
-.network-inspector { padding: 0 10px 10px; }
-.network-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.network-toolbar button { padding: 5px 10px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; }
-.network-toolbar label, .network-help { font-size: 11px; color: #8c8c8c; }
 .network-list { max-height: 150px; overflow: auto; border: 1px solid #eee; }
 .network-list button { width: 100%; display: grid; grid-template-columns: 48px 55px minmax(0,1fr); gap: 6px; padding: 6px; border: 0; border-bottom: 1px solid #f3f3f3; text-align: left; background: #fff; font-size: 11px; }
 .network-list button.selected { background: #e6f4ff; }
 .network-list button span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .network-list p, .network-error { padding: 6px; font-size: 11px; }
 .network-error { color: #cf1322; }
-.network-inspector pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; background: #fafafa; padding: 8px; }
+.page-control-section > pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; background: #fafafa; padding: 8px; }
 .agent-tool-confirm, .agent-credential-artifact { margin: 8px 0; padding: 12px; border: 1px solid #91caff; border-radius: 10px; background: #f0f7ff; color: #1f1f1f; }
 .agent-tool-confirm strong, .agent-credential-artifact strong { display: block; font-size: 13px; }
 .agent-tool-name { margin-top: 6px; font-weight: 600; }

@@ -1,6 +1,7 @@
 import browser from 'webextension-polyfill';
 import { DeepSeekTranslationService, type PromptStyle, type TranslationMode } from './service/deepseek';
 import { getConfig } from './utils/config';
+import { resolveTranslationChatRoute } from './utils/chatRouting';
 import {
   getCachedTranslation,
   cacheTranslation,
@@ -1558,38 +1559,84 @@ export default defineBackground({
 
               let response: Response;
               if (backend === 'translation') {
-                // 沿用网页翻译的服务端地址、Provider 与用户自己的 API Key。
-                // 这条链路不发 AUTH_KEY，也不碰服务端 LLM Key。
-                if (config.provider !== 'deepseek') {
-                  throw new Error('沿用翻译配置目前仅支持 DeepSeek Provider，请在翻译设置中切换或改用其他执行服务');
-                }
-                const apiKey = config.deepseekApiKey.trim();
-                if (!apiKey) throw new Error('请先在网页翻译设置中填写 DeepSeek API Key');
-                const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');
-                const endpoint = new URL('/api/client/chat/completions', base).toString();
-                response = await fetch(endpoint, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  signal: controller.signal,
-                  body: JSON.stringify({
-                    provider: 'deepseek',
-                    apiKey,
-                    model: m.model || config.chatModel || 'deepseek-v4-flash',
-                    messages: llmMessages,
-                    stream: false,
-                    ...(m.jsonMode ? { response_format: { type: 'json_object' } } : {}),
-                    thinking: { type: (m.thinkingMode || config.chatThinkingMode || 'adaptive') === 'disabled' ? 'disabled' : 'enabled' },
-                    reasoning_effort: m.effort || config.chatEffort || 'medium',
-                  }),
+                // 沿用网页翻译：本机模式跟随本机服务；DeepSeek 用客户端 Key；
+                // 其他服务端托管 Provider 通过 Vocal Saga 远端服务，不泄露服务端 Key。
+                const translationRoute = resolveTranslationChatRoute({
+                  useLocalAgent: !!config.useLocalAgent,
+                  localAgentProvider: config.localAgentProvider || 'workbuddy',
+                  provider: config.provider,
                 });
-                if (response.status === 404) {
-                  // 服务端尚未部署 client-key 路由时，用同一个 Key 直连上游，不让配置卡在 404。
-                  return runApiChat({
-                    provider: 'deepseek',
-                    baseUrl: 'https://api.deepseek.com/v1',
-                    apiKey,
-                    model: m.model || config.chatModel || 'deepseek-v4-flash',
+                if (translationRoute.kind === 'local-agent') {
+                  const provider = translationRoute.agentProvider;
+                  const endpoint = new URL('/api/agent/chat', getLocalAgentBaseUrl(config)).toString();
+                  response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: getLocalAgentHeaders(config),
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                      provider,
+                      model: m.model || (config.localAgentModel && config.localAgentModel !== 'auto' ? config.localAgentModel : ''),
+                      messages: llmMessages,
+                      thinkingMode: m.thinkingMode || config.chatThinkingMode || 'adaptive',
+                      effort: m.effort || config.chatEffort || 'medium',
+                      skillIds: m.skillIds || config.chatSkillIds || [],
+                      jsonMode: m.jsonMode === true,
+                    }),
                   });
+                } else if (translationRoute.kind === 'deepseek') {
+                  // 这条链路不发 AUTH_KEY，也不碰服务端 LLM Key。
+                  const apiKey = config.deepseekApiKey.trim();
+                  if (!apiKey) throw new Error('请先在网页翻译设置中填写 DeepSeek API Key');
+                  const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');
+                  const endpoint = new URL('/api/client/chat/completions', base).toString();
+                  response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                      provider: 'deepseek',
+                      apiKey,
+                      model: m.model || config.chatModel || 'deepseek-v4-flash',
+                      messages: llmMessages,
+                      stream: false,
+                      ...(m.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+                      thinking: { type: (m.thinkingMode || config.chatThinkingMode || 'adaptive') === 'disabled' ? 'disabled' : 'enabled' },
+                      reasoning_effort: m.effort || config.chatEffort || 'medium',
+                    }),
+                  });
+                  if (response.status === 404) {
+                    // 服务端尚未部署 client-key 路由时，用同一个 Key 直连上游，不让配置卡在 404。
+                    return runApiChat({
+                      provider: 'deepseek',
+                      baseUrl: 'https://api.deepseek.com/v1',
+                      apiKey,
+                      model: m.model || config.chatModel || 'deepseek-v4-flash',
+                    });
+                  }
+                } else if (translationRoute.kind === 'remote') {
+                  const provider = translationRoute.provider;
+                  const token = (m.remoteServiceToken || config.remoteServiceToken || '').trim();
+                  if (!token) {
+                    throw new Error(`网页翻译使用的 ${provider} 由服务端托管，对话需要 Vocal Saga 远端 Token；请填写 Token，或改用 DeepSeek / 本机服务。`);
+                  }
+                  const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');
+                  const endpoint = new URL('/api/v1/chat/completions', base).toString();
+                  response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                      _backend: provider,
+                      model: m.model || config.chatModel || '',
+                      messages: llmMessages,
+                      stream: false,
+                      ...(m.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+                      thinking: { type: (m.thinkingMode || config.chatThinkingMode || 'adaptive') === 'disabled' ? 'disabled' : 'enabled' },
+                      reasoning_effort: m.effort || config.chatEffort || 'medium',
+                    }),
+                  });
+                } else {
+                  throw new Error(`网页翻译使用的 ${translationRoute.provider} 目前不能用于网页对话；请改用 DeepSeek、OpenRouter、NVIDIA 或本机服务。`);
                 }
               } else if (backend === 'remote') {
                 const token = (m.remoteServiceToken || config.remoteServiceToken || '').trim();

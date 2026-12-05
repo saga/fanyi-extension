@@ -36,15 +36,15 @@ export default defineConfig({
         'tabs',
         'activeTab',
         'scripting',
-        '<all_urls>',
-      ];
-      // Optional Firefox desktop Containers support; Android may not expose this API.
-      // Page Control 按需申请网络监听 / 响应流读取 / Cookie 访问权限。
-      manifest.optional_permissions = [
-        'contextualIdentities',
         'cookies',
         'webRequest',
         'webRequestBlocking',
+        '<all_urls>',
+      ];
+      // Optional Firefox desktop Containers support; Android may not expose this API.
+      // 页面控制需要的 Cookie / 网络监听权限在安装时一次性授予，不再逐项弹窗。
+      manifest.optional_permissions = [
+        'contextualIdentities',
       ];
       manifest.browser_specific_settings = {
         gecko: {
@@ -67,9 +67,10 @@ export default defineConfig({
         'activeTab',
         'scripting',
         'offscreen',
+        'cookies',
+        'webRequest',
       ];
-      // 网络监听与 Cookie API 由 Page Control 在用户启用时申请。
-      manifest.optional_permissions = ['cookies', 'webRequest'];
+      // 页面控制需要的 Cookie / 网络监听权限在安装时一次性授予，不再逐项弹窗。
       manifest.host_permissions = ['<all_urls>'];
       manifest.commands = {
         'translate-page': {
