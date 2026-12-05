@@ -6,11 +6,13 @@ declare global {
   const InvalidMatchPattern: typeof import('wxt/utils/match-patterns').InvalidMatchPattern
   const MatchPattern: typeof import('wxt/utils/match-patterns').MatchPattern
   const browser: typeof import('wxt/browser').browser
+  const clearTranslationDiagnostics: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics').clearTranslationDiagnostics
   const computed: typeof import('vue').computed
   const createApp: typeof import('vue').createApp
   const createIframeUi: typeof import('wxt/utils/content-script-ui/iframe').createIframeUi
   const createIntegratedUi: typeof import('wxt/utils/content-script-ui/integrated').createIntegratedUi
   const createShadowRootUi: typeof import('wxt/utils/content-script-ui/shadow-root').createShadowRootUi
+  const createTranslationRunId: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics').createTranslationRunId
   const customRef: typeof import('vue').customRef
   const defineAppConfig: typeof import('wxt/utils/define-app-config').defineAppConfig
   const defineAsyncComponent: typeof import('vue').defineAsyncComponent
@@ -20,6 +22,7 @@ declare global {
   const defineUnlistedScript: typeof import('wxt/utils/define-unlisted-script').defineUnlistedScript
   const defineWxtPlugin: typeof import('wxt/utils/define-wxt-plugin').defineWxtPlugin
   const effectScope: typeof import('vue').effectScope
+  const exportTranslationDiagnostics: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics').exportTranslationDiagnostics
   const fakeBrowser: typeof import('wxt/testing/fake-browser').fakeBrowser
   const getAppConfig: typeof import('wxt/utils/app-config').getAppConfig
   const getCurrentInstance: typeof import('vue').getCurrentInstance
@@ -52,7 +55,9 @@ declare global {
   const onWatcherCleanup: typeof import('vue').onWatcherCleanup
   const provide: typeof import('vue').provide
   const reactive: typeof import('vue').reactive
+  const readTranslationDiagnostics: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics').readTranslationDiagnostics
   const readonly: typeof import('vue').readonly
+  const recordTranslationDiagnostic: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics').recordTranslationDiagnostic
   const ref: typeof import('vue').ref
   const resolveComponent: typeof import('vue').resolveComponent
   const shallowReactive: typeof import('vue').shallowReactive
@@ -113,6 +118,9 @@ declare global {
   // @ts-ignore
   export type { Logger } from '/Users/saga/code-repos/fanyi-extension/src/utils/logger'
   import('/Users/saga/code-repos/fanyi-extension/src/utils/logger')
+  // @ts-ignore
+  export type { TranslationDiagnosticStatus, TranslationDiagnosticEvent } from '/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics'
+  import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')
 }
 // for vue template auto import
 import { UnwrapRef } from 'vue'
@@ -123,11 +131,13 @@ declare module 'vue' {
     readonly InvalidMatchPattern: UnwrapRef<typeof import('wxt/utils/match-patterns')['InvalidMatchPattern']>
     readonly MatchPattern: UnwrapRef<typeof import('wxt/utils/match-patterns')['MatchPattern']>
     readonly browser: UnwrapRef<typeof import('wxt/browser')['browser']>
+    readonly clearTranslationDiagnostics: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')['clearTranslationDiagnostics']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
     readonly createIframeUi: UnwrapRef<typeof import('wxt/utils/content-script-ui/iframe')['createIframeUi']>
     readonly createIntegratedUi: UnwrapRef<typeof import('wxt/utils/content-script-ui/integrated')['createIntegratedUi']>
     readonly createShadowRootUi: UnwrapRef<typeof import('wxt/utils/content-script-ui/shadow-root')['createShadowRootUi']>
+    readonly createTranslationRunId: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')['createTranslationRunId']>
     readonly customRef: UnwrapRef<typeof import('vue')['customRef']>
     readonly defineAppConfig: UnwrapRef<typeof import('wxt/utils/define-app-config')['defineAppConfig']>
     readonly defineAsyncComponent: UnwrapRef<typeof import('vue')['defineAsyncComponent']>
@@ -137,6 +147,7 @@ declare module 'vue' {
     readonly defineUnlistedScript: UnwrapRef<typeof import('wxt/utils/define-unlisted-script')['defineUnlistedScript']>
     readonly defineWxtPlugin: UnwrapRef<typeof import('wxt/utils/define-wxt-plugin')['defineWxtPlugin']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
+    readonly exportTranslationDiagnostics: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')['exportTranslationDiagnostics']>
     readonly fakeBrowser: UnwrapRef<typeof import('wxt/testing/fake-browser')['fakeBrowser']>
     readonly getAppConfig: UnwrapRef<typeof import('wxt/utils/app-config')['getAppConfig']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
@@ -169,7 +180,9 @@ declare module 'vue' {
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly reactive: UnwrapRef<typeof import('vue')['reactive']>
+    readonly readTranslationDiagnostics: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')['readTranslationDiagnostics']>
     readonly readonly: UnwrapRef<typeof import('vue')['readonly']>
+    readonly recordTranslationDiagnostic: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')['recordTranslationDiagnostic']>
     readonly ref: UnwrapRef<typeof import('vue')['ref']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
