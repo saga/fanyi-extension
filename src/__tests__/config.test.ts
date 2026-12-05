@@ -78,6 +78,12 @@ const defaultConfig: Config = {
   documentLiteraryReviewEnabled: true,
   // 任务级模型/思考配置整块来自默认表；这里只引用，不复制一份容易过期的手写副本。
   documentCodeBuddyTaskProfiles: DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES,
+  documentModelComparisonPrompts: {
+    sharedSystemPromptAppendix: '', sharedUserPromptTemplate: '',
+    modelA: { systemPromptAppendix: '', userPromptTemplate: '' },
+    modelB: { systemPromptAppendix: '', userPromptTemplate: '' },
+    modelC: { systemPromptAppendix: '', userPromptTemplate: '' },
+  },
 };
 
 describe('config', () => {
