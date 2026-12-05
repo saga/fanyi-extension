@@ -92,7 +92,7 @@ export function parseJsonDocument(
   } catch (err) {
     return {
       format: 'json',
-      title: (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
+      title: (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
       segments: [],
       meta: {
         charCount: 0,
@@ -125,7 +125,7 @@ export function parseJsonDocument(
 
   return {
     format: 'json',
-    title: (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
+    title: (options.fileName ?? '').replace(/\.[^.]+$/, '') || '文档',
     segments,
     meta: {
       charCount: segments.reduce((n, s) => n + s.text.length, 0),
