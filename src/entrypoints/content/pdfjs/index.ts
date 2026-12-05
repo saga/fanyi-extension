@@ -650,6 +650,7 @@ async function translateNewParagraphs(
       pageUrl,
       undefined,
       config.promptStyle,
+      clientRunId,
     );
 
   const result = new Map<string, string>();
@@ -720,6 +721,7 @@ async function translateParagraphs(
   pageUrl: string,
   onProgress?: (current: number, total: number) => void,
   promptStyle?: PromptStyle,
+  clientRunId = createTranslationRunId(),
 ): Promise<Map<string, string>> {
   const results = new Map<string, string>();
   if (chunks.length === 0) return results;
@@ -728,7 +730,7 @@ async function translateParagraphs(
   for (let i = 0; i < chunks.length; i += TRANSLATE_CONCURRENCY) {
     const batch = chunks.slice(i, i + TRANSLATE_CONCURRENCY);
     const batchResults = await Promise.all(
-      batch.map((chunk) => translateOneChunk(chunk, sourceLang, targetLang, pageUrl, promptStyle)),
+      batch.map((chunk) => translateOneChunk(chunk, sourceLang, targetLang, pageUrl, promptStyle, clientRunId)),
     );
     for (const resultMap of batchResults) {
       for (const [id, text] of resultMap) {
@@ -747,8 +749,11 @@ async function translateOneChunk(
   sourceLang: string,
   targetLang: string,
   pageUrl: string,
-  promptStyle?: PromptStyle,
+  promptStyle: PromptStyle | undefined,
+  clientRunId: string,
 ): Promise<Map<string, string>> {
+  const chunkStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'provider-chunk', status: 'started', details: { inputCount: chunk.blocks.length, route: 'extension-provider' } });
   const message: TranslateChunkMessage = {
     action: 'translateChunk',
     jsonContent: chunk.jsonContent,
@@ -760,7 +765,8 @@ async function translateOneChunk(
   try {
     const response = (await browser.runtime.sendMessage(message)) as TranslateChunkResponse;
     if (!response.success) {
-      logger.warn(`[PdfJs] chunk ${chunk.id} translation failed:`, response.error);
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'provider-chunk', status: 'failed', durationMs: Date.now() - chunkStartedAt, details: { inputCount: chunk.blocks.length, errorType: 'provider-error-response' } });
+      logger.warn(`[PdfJs] chunk ${chunk.id} translation failed`, { errorType: 'provider-error-response' });
       return new Map();
     }
     const map = new Map<string, string>();
@@ -769,9 +775,11 @@ async function translateOneChunk(
         map.set(entry[0], entry[1]);
       }
     }
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'provider-chunk', status: map.size === chunk.blocks.length ? 'completed' : 'warning', durationMs: Date.now() - chunkStartedAt, details: { inputCount: chunk.blocks.length, translatedCount: map.size, missing: Math.max(0, chunk.blocks.length - map.size) } });
     return map;
   } catch (err) {
-    logger.error(`[PdfJs] chunk ${chunk.id} threw:`, err);
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'provider-chunk', status: 'failed', durationMs: Date.now() - chunkStartedAt, details: { inputCount: chunk.blocks.length, errorType: err instanceof Error ? err.name : 'unknown' } });
+    logger.error(`[PdfJs] chunk ${chunk.id} threw`, { errorType: err instanceof Error ? err.name : 'unknown' });
     return new Map();
   }
 }
@@ -937,9 +945,12 @@ export async function translatePdfJsViewer(
 
   // 源语言不再隐式切换文风；PDF 与普通网页遵循同一份用户文风配置。
   let pageUrl: string;
+  const sourceUrlStartedAt = Date.now();
   try {
     pageUrl = resolvePdfSourceUrl();
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'source-url', status: 'completed', durationMs: Date.now() - sourceUrlStartedAt, details: { route: config.useServerTranslation && !config.useLocalAgent ? 'server' : 'extension-provider' } });
   } catch (error) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'source-url', status: config.useServerTranslation && !config.useLocalAgent ? 'failed' : 'warning', durationMs: Date.now() - sourceUrlStartedAt, details: { errorType: error instanceof Error ? error.name : 'unknown' } });
     if (config.useServerTranslation && !config.useLocalAgent) throw error;
     pageUrl = window.location.href;
   }
@@ -964,6 +975,7 @@ export async function translatePdfJsViewer(
         pageUrl,
         (current, total) => onStatus(`PDF 翻译进度: ${current}/${total}`, 'loading'),
         config.promptStyle,
+        clientRunId,
       );
     }
   } catch (error) {
