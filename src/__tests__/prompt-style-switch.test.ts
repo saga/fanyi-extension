@@ -168,7 +168,7 @@ describe('translation profile', () => {
 
   it('literary mode renders the JSON output contract only once', () => {
     const literary = build(sourceLang, targetLang, undefined, 'default', 'literary');
-    expect((literary.match(/"translations": \\[/g) || []).length).toBe(1);
+    expect((literary.match(/"translations": \[/g) || []).length).toBe(1);
     expect(literary).not.toContain('只返回 renderOutputFormat 所定义');
   });
 
