@@ -41,10 +41,10 @@
           </label>
         </template>
         <label>模型 ID
-          <input v-model="chatModel" list="chat-model-options" :disabled="streaming" placeholder="输入模型 ID" @change="saveChatSettings" />
-          <datalist id="chat-model-options">
-            <option v-for="model in availableModels" :key="model.id" :value="model.id" />
-          </datalist>
+          <select v-if="modelChoices.length" v-model="chatModel" :disabled="streaming" @change="saveChatSettings">
+            <option v-for="id in modelChoices" :key="id" :value="id">{{ id }}</option>
+          </select>
+          <input v-else v-model="chatModel" :disabled="streaming" placeholder="输入模型 ID" @change="saveChatSettings" />
         </label>
         <label>思考模式
           <select v-model="chatThinkingMode" :disabled="streaming" @change="saveChatSettings">
@@ -389,6 +389,7 @@ import type { PageActionResult } from '@/entrypoints/utils/pageScriptExecution';
 import { getConfig, setConfig } from '@/entrypoints/utils/config';
 import { createChatHistoryKey as historyKey } from './chatHistory';
 import { CHAT_API_DEFAULTS, validateChatApiSettings } from '@/entrypoints/service/chatApi';
+import { buildChatModelChoices } from '@/entrypoints/utils/chatModelChoices';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -517,6 +518,7 @@ const chatEffort = ref<'low' | 'medium' | 'high' | 'xhigh'>('medium');
 const chatSkillIds = ref<string[]>([]);
 const remoteServiceToken = ref('');
 const availableModels = ref<Array<{ id: string }>>([]);
+const modelChoices = computed(() => buildChatModelChoices(availableModels.value, chatModel.value));
 const availableSkills = ref<Array<{ id: string; name: string; description: string }>>([]);
 const chatOptionsError = ref('');
 const pendingAgentTool = ref<PendingAgentTool | null>(null);

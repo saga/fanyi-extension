@@ -224,6 +224,21 @@ describe('config', () => {
       expect((await getConfig()).documentProvider).toBe('deepseek');
     });
 
+    it('normalizes removed remote translation providers to deepseek', async () => {
+      store['local:config'] = { provider: 'cloudflare', documentProvider: 'opencode' };
+      const config = await getConfig();
+      expect(config.provider).toBe('deepseek');
+      expect(config.documentProvider).toBe('deepseek');
+    });
+
+    it('keeps local agent OpenCode provider unaffected by remote provider normalization', async () => {
+      store['local:config'] = { provider: 'cloudflare', localAgentProvider: 'opencode', documentLocalAgentProvider: 'opencode' };
+      const config = await getConfig();
+      expect(config.provider).toBe('deepseek');
+      expect(config.localAgentProvider).toBe('opencode');
+      expect(config.documentLocalAgentProvider).toBe('opencode');
+    });
+
     it('keeps document provider independent once a document profile is saved', async () => {
       store['local:config'] = { provider: 'deepseek' };
       const inherited = await getConfig();

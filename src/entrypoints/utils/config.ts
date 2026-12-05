@@ -235,6 +235,15 @@ function normalizeDocumentCodeBuddyTaskProfiles(input: unknown): DocumentCodeBud
   return result;
 }
 
+/** 服务端翻译 Provider 的 UI 白名单；已移除的旧值归一到 DeepSeek。 */
+const REMOTE_TRANSLATION_PROVIDERS = new Set<Provider>(['deepseek', 'openrouter', 'nvidia', 'gemini']);
+
+export function normalizeRemoteTranslationProvider(value: unknown): Provider {
+  return typeof value === 'string' && REMOTE_TRANSLATION_PROVIDERS.has(value as Provider)
+    ? value as Provider
+    : 'deepseek';
+}
+
 const VALID_PROMPT_STYLES = new Set<PromptStyle>(['default', 'jinyong', 'acheng', 'wangxiaobo']);
 
 function normalizePromptStyle(value: unknown): PromptStyle {
@@ -378,6 +387,11 @@ export async function getConfig(): Promise<Config> {
     modelC: normalizeComparisonPrompt(comparisonPrompts.modelC),
   };
   merged.documentReviewStrength = normalizeDocumentReviewStrength(merged.documentReviewStrength);
+  // Cloudflare / OpenCode 已从服务端翻译 Provider 选项移除。旧配置里残留的值归一到
+  // DeepSeek，避免 select 无匹配项显示空白、并把已不支持的 provider 发给服务端。
+  // 本机 Agent 的 localAgentProvider / documentLocalAgentProvider 仍保留 OpenCode，不受影响。
+  merged.provider = normalizeRemoteTranslationProvider(merged.provider);
+  merged.documentProvider = normalizeRemoteTranslationProvider(merged.documentProvider);
   // 文档翻译默认不指定源语言：空值或缺失一律按 auto 处理，由模型自行判断原文语言。
   // 显式选过具体语言的用户保持原值，这里只兜住空值，避免下拉框显示空白、请求里发出空字符串。
   merged.documentSourceLang = String(merged.documentSourceLang || '').trim() || 'auto';

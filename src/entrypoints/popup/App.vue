@@ -167,9 +167,7 @@
                 <option value="deepseek">DeepSeek</option>
                 <option value="openrouter">OpenRouter</option>
                 <option value="nvidia">NVIDIA</option>
-                <option value="cloudflare">Cloudflare</option>
                 <option value="gemini">Gemini</option>
-                <option value="opencode">OpenCode</option>
               </select>
               <span class="hint-text">选择服务端翻译使用的 LLM Provider</span>
             </div>

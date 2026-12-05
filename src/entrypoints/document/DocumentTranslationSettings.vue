@@ -299,9 +299,7 @@
               <option value="deepseek">DeepSeek</option>
               <option value="openrouter">OpenRouter</option>
               <option value="nvidia">NVIDIA</option>
-              <option value="cloudflare">Cloudflare</option>
               <option value="gemini">Gemini</option>
-              <option value="opencode">OpenCode</option>
             </select>
           </label>
         </details>
