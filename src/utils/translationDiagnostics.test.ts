@@ -40,12 +40,51 @@ describe('translation diagnostics', () => {
     expect(JSON.stringify(events)).not.toContain('private');
   });
 
+  it('allows only aggregate metrics and known enum fields', async () => {
+    await recordTranslationDiagnostic({
+      runId: 'run-safe', surface: 'web', stage: 'server-request', status: 'completed', durationMs: 25,
+      details: {
+        provider: 'deepseek', route: 'server', httpStatus: 200, requestBytes: 512,
+        errorMessage: 'must not persist', arbitrary: 'private text', chunkId: 'could-contain-source',
+        apiKey: 'secret',
+      },
+    });
+    const events = await readTranslationDiagnostics();
+    expect(events[0]?.details).toEqual({
+      provider: 'deepseek', route: 'server', httpStatus: 200, requestBytes: 512,
+    });
+  });
+
+  it('re-sanitizes legacy stored events when exporting', async () => {
+    storage.state.data.translationDiagnostics.v1 = [{
+      id: 'legacy-event', runId: 'legacy-run', at: new Date().toISOString(),
+      surface: 'web', stage: 'legacy', status: 'completed', details: {
+        provider: 'deepseek', responseBody: 'private response', url: 'https://private.test',
+      },
+    }];
+    const exported = JSON.parse(await exportTranslationDiagnostics()) as {
+      schemaVersion: number; events: Array<{ details: Record<string, unknown> }>;
+    };
+    expect(exported.schemaVersion).toBe(2);
+    expect(exported.events[0]?.details).toEqual({ provider: 'deepseek' });
+  });
+
+  it('excludes expired events from the export', async () => {
+    storage.state.data.translationDiagnostics.v1 = [{
+      id: 'expired-event', runId: 'old-run',
+      at: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
+      surface: 'web', stage: 'legacy', status: 'completed', details: { provider: 'deepseek' },
+    }];
+    const exported = JSON.parse(await exportTranslationDiagnostics()) as { eventCount: number };
+    expect(exported.eventCount).toBe(0);
+  });
+
   it('exports a versioned JSON document and can clear it', async () => {
     await recordTranslationDiagnostic({
       runId: 'run-2', surface: 'web', stage: 'translate', status: 'started',
     });
     const exported = JSON.parse(await exportTranslationDiagnostics()) as { schemaVersion: number; eventCount: number };
-    expect(exported.schemaVersion).toBe(1);
+    expect(exported.schemaVersion).toBe(2);
     expect(exported.eventCount).toBe(1);
     await clearTranslationDiagnostics();
     expect(await readTranslationDiagnostics()).toEqual([]);

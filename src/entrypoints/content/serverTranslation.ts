@@ -6,6 +6,7 @@ import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import type { Config } from '../utils/config';
 
 import { logger } from '../../utils/logger';
+import { createTranslationRunId, recordTranslationDiagnostic } from '../../utils/translationDiagnostics';
 import { getSessionId } from '../utils/session';
 import { inlineStylesheetsInClone } from './inlineStylesheets';
 
@@ -478,8 +479,11 @@ export async function translateBlocksViaServer(
   title: string,
   languageOverrides: { sourceLang?: string; targetLang?: string } = {},
   onCacheWarning?: (message: string) => void,
+  clientRunId = createTranslationRunId(),
 ): Promise<Map<string, string>> {
   if (!blocks.length) return new Map();
+  const runStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'started', details: { blockCount: blocks.length, provider: config.provider || 'deepseek' } });
   // HTML 里的 data-fanyi-block-id 与 blocks 数组共用同一份 id；
   // 撞车必须在构造 HTML 之前拦下，否则服务端缓存和回填都会串位。
   assertUniqueBlockIds(blocks, 'translateBlocksViaServer');
@@ -502,6 +506,7 @@ export async function translateBlocksViaServer(
     throw new ServerTranslationError('DeepSeek API Key 未配置，服务端翻译（DeepSeek）需要 API Key', 0);
   }
 
+  const prepareStartedAt = Date.now();
   const escapeHtml = (value: string): string => value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -523,6 +528,7 @@ export async function translateBlocksViaServer(
     }),
     '</main></body></html>',
   ].join('');
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'prepare-html', status: 'completed', durationMs: Date.now() - prepareStartedAt, details: { htmlBytes: utf8ByteLength(html), blockCount: blocks.length } });
 
   const source = languageOverrides.sourceLang || config.sourceLang || 'auto';
   const target = languageOverrides.targetLang || config.targetLang || 'zh';
@@ -543,13 +549,26 @@ export async function translateBlocksViaServer(
   };
   if (provider === 'deepseek' && apiKey) body.apiKey = apiKey;
 
-  const response = await requestTranslationServer(getDefaultServerUrl(config), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
-    body: JSON.stringify(body),
-  });
+  const requestBody = JSON.stringify(body);
+  const requestStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-request', status: 'started', details: { requestBytes: utf8ByteLength(requestBody), blockCount: blocks.length, provider } });
+  let response: ServerHttpResponse;
+  try {
+    response = await requestTranslationServer(getDefaultServerUrl(config), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
+      body: requestBody,
+    });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-request', status: 'completed', durationMs: Date.now() - requestStartedAt, details: { httpStatus: response.status } });
+  } catch (error) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-request', status: 'failed', durationMs: Date.now() - requestStartedAt, details: { errorType: error instanceof Error ? error.name : 'unknown' } });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { provider } });
+    throw error;
+  }
   if (!response.ok) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider } });
     const errorBody = await response.text().catch(() => '');
+    logger.error('[ServerTranslation] PDF server request failed', { httpStatus: response.status, responseBytes: utf8ByteLength(errorBody) });
     let detail = errorBody.slice(0, 400);
     try {
       const parsed = JSON.parse(errorBody) as { error?: unknown; detail?: unknown };
@@ -569,7 +588,10 @@ export async function translateBlocksViaServer(
     onCacheWarning?.(message);
   }
 
+  const responseStartedAt = Date.now();
   const translatedHtml = await response.text();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-response', status: 'completed', durationMs: Date.now() - responseStartedAt, details: { responseBytes: utf8ByteLength(translatedHtml), httpStatus: response.status } });
+  const applyStartedAt = Date.now();
   const translatedDoc = new DOMParser().parseFromString(
     translatedHtml.replace(/<base\b[^>]*>/gi, ''),
     'text/html',
@@ -591,6 +613,8 @@ export async function translateBlocksViaServer(
     }
     result.set(block.id, translated);
   }
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'apply-html', status: 'completed', durationMs: Date.now() - applyStartedAt, details: { translatedBlocks: result.size, requestedBlocks: blocks.length, missing: Math.max(0, blocks.length - result.size) } });
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'server-run', status: 'completed', durationMs: Date.now() - runStartedAt, details: { blockCount: blocks.length, translatedBlocks: result.size, provider } });
   return result;
 }
 
@@ -602,8 +626,11 @@ export async function translateViaServer(
   config: Config,
   blocks: TextBlock[],
   nodeMap: Map<string, Node>,
+  clientRunId = createTranslationRunId(),
 ): Promise<ServerApplyResult> {
   assertUniqueBlockIds(blocks, 'translateViaServer');
+  const runStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'started', details: { blockCount: blocks.length, provider: config.provider || 'deepseek', qualityMode: config.webEnhancedQuality ? 'enhanced' : 'fast' } });
   const serverUrl = getDefaultServerUrl(config);
   const url = window.location.href;
   // 服务端翻译使用的 LLM 提供方，直接复用本地 provider 配置
@@ -618,9 +645,11 @@ export async function translateViaServer(
     throw new Error('DeepSeek API Key 未配置，服务端翻译（DeepSeek）需要 API Key');
   }
 
+  const prepareStartedAt = Date.now();
   const html = await prepareHtmlForServer();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'prepare-html', status: 'completed', durationMs: Date.now() - prepareStartedAt, details: { htmlBytes: utf8ByteLength(html), blockCount: blocks.length, cssSnapshot: html.includes('data-fanyi-css-snapshot') } });
   logger.debug(
-    `[ServerTranslation] url=${url} provider=${provider} sentHtmlBytes=${utf8ByteLength(html)} ` +
+    `[ServerTranslation] host=${new URL(url).host} provider=${provider} sentHtmlBytes=${utf8ByteLength(html)} ` +
       `(snapshot=${html.includes('data-fanyi-css-snapshot') ? 'marked' : 'not-marked'})`,
   );
 
@@ -658,17 +687,22 @@ export async function translateViaServer(
   // background 通道重试，能救回被页面 CSP 拦截的请求。
   const requestBody = JSON.stringify(body);
   let response: ServerHttpResponse;
+  const requestStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-request', status: 'started', details: { requestBytes: utf8ByteLength(requestBody), blockCount: blocks.length, provider } });
   try {
     response = await requestTranslationServer(serverUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
       body: requestBody,
     });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-request', status: 'completed', durationMs: Date.now() - requestStartedAt, details: { httpStatus: response.status } });
   } catch (networkErr) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-request', status: 'failed', durationMs: Date.now() - requestStartedAt, details: { errorType: networkErr instanceof Error ? networkErr.name : 'unknown' } });
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { provider } });
     const msg = networkErr instanceof Error ? networkErr.message : String(networkErr);
     logger.error(
       '[ServerTranslation] network error:', msg,
-      `url=${serverUrl} sentHtmlBytes=${utf8ByteLength(html)} requestBytes=${utf8ByteLength(requestBody)}`,
+      `sentHtmlBytes=${utf8ByteLength(html)} requestBytes=${utf8ByteLength(requestBody)}`,
     );
     throw new ServerTranslationError(
       `服务端翻译网络请求失败（${msg}）。已尝试后台通道重试；若仍失败请检查网络或该页面的 CSP 设置。`,
@@ -677,8 +711,9 @@ export async function translateViaServer(
   }
 
   if (!response.ok) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider } });
     const errorBody = await response.text().catch(() => '');
-    logger.error('[ServerTranslation] server error body:', errorBody);
+    logger.error('[ServerTranslation] server request failed', { httpStatus: response.status, responseBytes: utf8ByteLength(errorBody) });
 
     // Vocal Saga returns structured errors for rejected pages (for example, a registrar
     // parking page). Show the actionable server message instead of a raw JSON blob.
@@ -714,8 +749,14 @@ export async function translateViaServer(
     );
   }
 
+  const responseStartedAt = Date.now();
   const translatedHtml = await response.text();
-  return applyServerTranslatedHtml(translatedHtml, blocks, nodeMap);
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-response', status: 'completed', durationMs: Date.now() - responseStartedAt, details: { responseBytes: utf8ByteLength(translatedHtml), httpStatus: response.status } });
+  const applyStartedAt = Date.now();
+  const applied = applyServerTranslatedHtml(translatedHtml, blocks, nodeMap);
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'apply-html', status: 'completed', durationMs: Date.now() - applyStartedAt, details: { translatedBlocks: applied.translatedIds.size, mismatchedBlocks: applied.mismatched, missing: Math.max(0, blocks.length - applied.translatedIds.size) } });
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'completed', durationMs: Date.now() - runStartedAt, details: { blockCount: blocks.length, translatedBlocks: applied.translatedIds.size, mismatchedBlocks: applied.mismatched, provider } });
+  return applied;
 }
 
 /**

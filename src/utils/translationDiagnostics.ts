@@ -26,14 +26,24 @@ export function createTranslationRunId(): string {
   }
 }
 
+const SAFE_STRING_FIELDS = new Set([
+  'sourceLang', 'targetLang', 'route', 'format', 'provider', 'qualityMode',
+  'errorType', 'outcome', 'statusLabel',
+]);
+
 function safeDetails(input: Record<string, unknown> = {}): Record<string, string | number | boolean> {
   const output: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(input)) {
-    if (/token|api.?key|authorization|secret|prompt|source.?text|translated.?text|content|payload|html|url|cookie|body/i.test(key)) continue;
-    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+    // Keep aggregate counters/timings and a small set of non-sensitive enum fields only.
+    if (/token|api.?key|authorization|secret|prompt|source.?text|translated.?text|payload|cookie|body|chunk.?id/i.test(key) || /^(content|html|url|contentHash|htmlContent)$/i.test(key)) continue;
+    if (typeof value === 'boolean' && /^(fullyOk|warmupSkipped|noOp|cssSnapshot|mobile|cacheHit)$/.test(key)) {
       output[key] = value;
-    } else if (typeof value === 'string') {
-      output[key] = value.replace(/[\r\n\t]/g, ' ').slice(0, 160);
+    } else if (typeof value === 'number' && Number.isFinite(value) &&
+      /^(durationMs|totalDurationMs|httpStatus|requestBytes|responseBytes|htmlBytes|sourceChars|targetChars|blockCount|chunkCount|inputCount|translatedDelta|translatedCount|translatedBlocks|mismatchedBlocks|requestedBlocks|sourceSegments|pendingSegments|translatedSegments|completedBatches|totalWorkBatches|failedBatches|reviewedSegments|findings|failedBatchCount|remainingFailedBatches|segmentCount|reviewedCount|findingCount|lineCount|lines|paragraphs|translatable|skipped|pages|chunks|requestedParagraphs|translatedParagraphs|rendered|missing|page)$/.test(key)) {
+      output[key] = value;
+    } else if (typeof value === 'string' && SAFE_STRING_FIELDS.has(key) &&
+      /^[a-zA-Z0-9_.:-]{1,80}$/.test(value)) {
+      output[key] = value;
     }
   }
   return output;
@@ -81,11 +91,23 @@ export async function readTranslationDiagnostics(): Promise<TranslationDiagnosti
 /** Returns a portable, privacy-filtered JSON export; callers decide how to present/download it. */
 export async function exportTranslationDiagnostics(): Promise<string> {
   const events = await readTranslationDiagnostics();
+  // Re-sanitize on export so older stored rows cannot leak fields after a schema change.
+  const cutoff = Date.now() - MAX_AGE_MS;
+  const safeEvents = events.filter((event) => typeof event.at === 'string' && Date.parse(event.at) >= cutoff).slice(-MAX_EVENTS).map((event) => ({
+    id: typeof event.id === 'string' ? event.id : '',
+    runId: typeof event.runId === 'string' ? event.runId : 'legacy',
+    at: typeof event.at === 'string' ? event.at : '',
+    surface: event.surface,
+    stage: typeof event.stage === 'string' ? event.stage.slice(0, 80) : 'unknown',
+    status: event.status,
+    ...(typeof event.durationMs === 'number' && Number.isFinite(event.durationMs) ? { durationMs: event.durationMs } : {}),
+    details: safeDetails(event.details as Record<string, unknown>),
+  }));
   return JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
-    eventCount: events.length,
-    events,
+    eventCount: safeEvents.length,
+    events: safeEvents,
   }, null, 2);
 }
 

@@ -37,6 +37,7 @@ import {
 import type { TranslationState } from './translationTypes';
 
 import { logger } from '../../utils/logger';
+import { createTranslationRunId, recordTranslationDiagnostic } from '../../utils/translationDiagnostics';
 export type { TranslationState };
 
 /**
@@ -325,6 +326,9 @@ async function handleFullTranslation(
   setObserver: (obs: DOMObserverManager | null) => void,
   setOverlayHider: (h: OverlayHider | null) => void,
 ): Promise<TranslationResult> {
+  const clientRunId = createTranslationRunId();
+  const runStartedAt = Date.now();
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'run', status: 'started' });
   // Guard every provider route, including direct DeepSeek mode that bypasses Vocal Saga.
   const parkingPageMessage = getDomainParkingPageMessage(document, window.location.href);
   if (parkingPageMessage) {
@@ -350,7 +354,9 @@ async function handleFullTranslation(
   // （block id+tag 序列）。服务端用它判断缓存里的 id→元素映射是否仍与当前页面一致，
   // 不一致就返回 410 让本次走完整翻译 —— 否则页面结构一变，缓存里按旧 id 回填的
   // 译文会贴到错误的块上（a16z.news 故障：小节标题拿到正文段落的译文）。
+  const extractStartedAt = Date.now();
   const { blocks, chunks: defaultChunks, fullText } = prepareDocument(document);
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'extract', status: 'completed', durationMs: Date.now() - extractStartedAt, details: { blockCount: blocks.length } });
   // Local Agent calls have a higher fixed cost per chunk. Use moderately larger batches to
   // reduce calls; keep remote-provider chunking unchanged to preserve its prompt/KV cache behavior.
   const chunks = config.useLocalAgent
@@ -367,11 +373,14 @@ async function handleFullTranslation(
     rotateSessionId();
     showStatus('正在检查服务端缓存...', 'loading');
     try {
+      const cacheStartedAt = Date.now();
       cachedHtml = await checkServerCache(config, blocks);
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-cache-check', status: 'completed', durationMs: Date.now() - cacheStartedAt, details: { cacheHit: !!cachedHtml, blockCount: blocks.length } });
       if (cachedHtml) {
         logger.debug('[ContentScript] Server cache hit, skip heavy HTML preparation.');
       }
     } catch (e) {
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-cache-check', status: 'failed', details: { errorType: e instanceof Error ? e.name : 'unknown' } });
       logger.error('[ContentScript] Server cache check failed:', e);
       // 缓存检查失败不阻塞，继续走正常翻译流程
     }
@@ -402,7 +411,9 @@ async function handleFullTranslation(
     let applyResult: ServerApplyResult;
     if (cachedHtml) {
       showStatus('正在应用服务端缓存...', 'loading');
+      const applyStartedAt = Date.now();
       applyResult = applyServerTranslatedHtml(cachedHtml, blocks, nodeMap);
+      void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'apply-cache', status: 'completed', durationMs: Date.now() - applyStartedAt, details: { translatedBlocks: applyResult.translatedIds.size, mismatchedBlocks: applyResult.mismatched } });
       // 缓存里的 id→元素映射已过期（页面结构变了）：这些块被跳过，而不是把别的段落
       // 的译文贴上去。这里**不**自动整页重译 —— 单个块原地改文案（「142 Likes」→
       // 「184 Likes」）也会命中这条分支，自动重译会让每次访问都白跑一次 LLM。
@@ -416,11 +427,12 @@ async function handleFullTranslation(
       showStatus('正在发送到服务端翻译...', 'loading');
       // 服务端翻译失败直接抛错（由 start() 的 catch 展示给用户），不再降级到本地翻译，
       // 避免静默切换翻译通道导致用户困惑、且本地翻译同样会失败却更慢。
-      applyResult = await translateViaServer(config, blocks, nodeMap);
+      applyResult = await translateViaServer(config, blocks, nodeMap, clientRunId);
     }
     const translatedIds = applyResult.translatedIds;
 
     const missingIds = markMissingBlocks(nodeMap, translatedIds);
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'run', status: missingIds.length ? 'warning' : 'completed', durationMs: Date.now() - runStartedAt, details: { blockCount: blocks.length, translatedCount: translatedIds.size, missing: missingIds.length } });
     cleanupTempAttrs();
     logger.debug(
       `[ContentScript] Server translation end: ${nodeMap.size} blocks total, ${translatedIds.size} translated, ${missingIds.length} missing`,

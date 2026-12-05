@@ -641,7 +641,7 @@ async function translateNewParagraphs(
   }));
 
   const byId: Map<string, string> = config.useServerTranslation && !config.useLocalAgent
-    ? await translateBlocksViaServer(config, blocks, pageUrl, document.title || 'PDF', {})
+    ? await translateBlocksViaServer(config, blocks, pageUrl, document.title || 'PDF', {}, undefined, clientRunId)
     : await translateParagraphs(
       buildChunks(blocks),
       config.sourceLang,
@@ -953,6 +953,7 @@ export async function translatePdfJsViewer(
       translations = await translateBlocksViaServer(
         config, blocks, pageUrl, document.title || 'PDF', {},
         (message) => { cacheWarning = message; },
+        clientRunId,
       );
     } else {
       translations = await translateParagraphs(
