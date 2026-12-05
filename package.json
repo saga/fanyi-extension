@@ -22,6 +22,7 @@
     "compile": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "diagnostics:analyze": "node scripts/analyze-translation-diagnostics.mjs",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

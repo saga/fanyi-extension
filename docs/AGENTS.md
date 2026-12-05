@@ -21,7 +21,7 @@ WXT extension with entrypoints at `src/entrypoints/`:
 - `content.ts` — injected on all pages, extracts DOM blocks, applies translations inline
 - `content/serverTranslation.ts` — sends pre-marked HTML to `/fanyi/page` server endpoint and applies bilingual translations from the returned HTML
 - `popup/` — Vue 3 app for config UI
-- `service/deepseek.ts` — shared translation client; uses DeepSeek remotely or the configured OpenAI-compatible loopback endpoint for the local Agent Provider
+- `service/deepseek.ts` — shared translation client; uses DeepSeek remotely or the configured OpenAI-compatible loopback endpoint for the Literature Service Provider
 - `utils/blockExtractor.ts` — walks DOM with TreeWalker, returns `TextBlock[]`
 - `utils/chunkBuilder.ts` — groups blocks into chunks
 - `utils/config.ts` — `@wxt-dev/storage` at key `local:config`
@@ -46,7 +46,7 @@ For EPUB/PDF literary translation with Literature Service enabled, the extension
 
 ## Literature Service Provider
 
-`config.useLocalAgent` has priority over `config.useServerTranslation`. When enabled, webpage/chunk translation, document chunk translation, YouTube subtitles, and EPUB/PDF literary analysis/review must use the configured local Agent endpoint. A local request failure is an error or a retained-draft warning; do not retry it through the remote Vocal Saga/DeepSeek endpoint. The optional `localAgentToken` is sent only when configured. SQLite cache read/write failures are cache misses, but clearing the SQLite cache must report a failed request instead of claiming complete success.
+`config.useLocalAgent` has priority over `config.useServerTranslation`. When enabled, webpage/chunk translation, document chunk translation, YouTube subtitles, and EPUB/PDF literary analysis/review must use the configured Literature Service endpoint. A local request failure is an error or a retained-draft warning; do not retry it through the remote Vocal Saga/DeepSeek endpoint. The optional `localAgentToken` is sent only when configured. SQLite cache read/write failures are cache misses, but clearing the SQLite cache must report a failed request instead of claiming complete success.
 
 The Express + TypeScript service lives in the sibling `devweekly/vocal-saga/literature-service` directory. In Literature Service document mode, its project SQLite database is the only persistent store for document business data: source files/revisions, parsed segments, translations, LiteraryMemory, Context Graph, Prompt revisions, Runs and review records. The extension may keep runtime UI projections in memory, but must not persist document content, translations or LiteraryMemory in IndexedDB, localStorage or extension storage. The server-side reader-session record stores only projectId and lightweight UI state. Never fall back to an old extension snapshot when the service is unavailable.
 

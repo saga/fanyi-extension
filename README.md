@@ -42,7 +42,7 @@ Chrome：需要自己build
 
 ## 翻译诊断导出
 
-Popup 的“其它”区域提供“导出诊断”。导出内容是最近 14 天、最多 1000 条的结构化 JSON 事件，覆盖网页分块、PDF 提取/翻译/回填和文档 Run。记录 client run ID、阶段耗时、段落/批次数、重试与失败类别；不会收集原文、译文、Prompt、请求正文、Cookie、API Key 或 Authorization。诊断写入失败不会影响翻译。该导出仅包含扩展客户端事件，不等同于 Literature Service 的服务端 Run/模型遥测。
+Popup 的“其它”区域提供“导出诊断”。导出内容是最近 14 天、最多 1000 条的结构化 JSON 事件，覆盖网页分块、PDF 提取/翻译/回填和文档 Run。记录 client run ID、阶段耗时、段落/批次数、重试与失败类别；不会收集原文、译文、Prompt、请求正文、Cookie、API Key 或 Authorization。诊断写入失败不会影响翻译。导出 JSON 可用 `pnpm diagnostics:analyze <export.json>` 汇总各 Run 的阶段耗时、失败/重试、缺失片段和审校信号；追加 `--json` 输出机器可读汇总。该导出仅包含扩展客户端事件，不等同于 Literature Service 的服务端 Run/模型遥测。
 
 ## 对话执行后端（独立配置）
 
