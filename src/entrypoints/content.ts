@@ -139,13 +139,14 @@ export default defineContentScript({
     // 改用 popstate + 轮询 location.pathname + location.search（忽略 hash，避免目录锚点误判）。
     let lastPageKey = window.location.pathname + window.location.search;
     function onSpaNavigation(): void {
-      if (isEmbeddedFrame) return;
       const currentPageKey = window.location.pathname + window.location.search;
       if (currentPageKey === lastPageKey) return;
       lastPageKey = currentPageKey;
 
-      // 先移除旧路由的高亮 DOM 包装，再清理翻译节点并恢复新路由的高亮。
+      // 每个 frame 都有自己的 URL 与持久化高亮；子 frame 不参与整页翻译状态切换。
+      // 先移除旧路由的高亮 DOM 包装，再为新路由加载对应 URL 的标注。
       void persistentHighlighter.navigate();
+      if (isEmbeddedFrame) return;
 
       // 静默恢复上一个页面的翻译状态（不弹状态条），避免新页面被误判
       translation?.restore(true);
