@@ -51,7 +51,16 @@ export function analyzeTranslationDiagnostics(payload) {
           noOp: false,
         },
         terminalRunStatus: undefined,
+        terminalAt: undefined,
         runDurationMs: undefined,
+        runSourceSegments: undefined,
+        runTranslatedSegments: undefined,
+        runMissingSegments: undefined,
+        runReviewedSegments: undefined,
+        runReviewFindings: undefined,
+        observedMissingSegments: 0,
+        observedReviewFindings: 0,
+        batchTranslatedSegments: 0,
       };
       runs.set(runId, run);
     }
@@ -82,24 +91,34 @@ export function analyzeTranslationDiagnostics(payload) {
     const duration = finiteNumber(event.durationMs);
     if (duration !== undefined && duration >= 0) stageSummary.durations.push(duration);
 
-    if (stage === 'run' && TERMINAL_STATUSES.has(event.status)) {
-      run.terminalRunStatus = event.status === 'info' && details.outcome === 'already-translated'
+    // Different surfaces use different terminal stage names. Prefer the latest
+    // terminal event from the logical run/recovery lifecycle, not just stage === "run".
+    const isTerminalStage = ['run', 'server-run', 'translate', 'render', 'retry-failed'].includes(stage);
+    if (isTerminalStage && TERMINAL_STATUSES.has(event.status)) {
+      const candidateStatus = event.status === 'info' && details.outcome === 'already-translated'
         ? 'skipped'
         : event.status;
-      if (duration !== undefined) run.runDurationMs = duration;
+      if (run.terminalAt === undefined || !Number.isFinite(timestamp) || timestamp >= run.terminalAt) {
+        run.terminalRunStatus = candidateStatus;
+        if (Number.isFinite(timestamp)) run.terminalAt = timestamp;
+        if (duration !== undefined && stage !== 'retry-failed') run.runDurationMs = duration;
+      }
     }
 
-    if (stage === 'run') {
-      if (finiteNumber(details.sourceSegments) !== undefined) run.quality.sourceSegments = details.sourceSegments;
-      if (finiteNumber(details.translatedSegments) !== undefined) run.quality.translatedSegments = details.translatedSegments;
-      if (finiteNumber(details.missing) !== undefined) run.quality.missingSegments = details.missing;
-      if (finiteNumber(details.reviewedSegments) !== undefined) run.quality.reviewedSegments = details.reviewedSegments;
-      if (finiteNumber(details.findings) !== undefined) run.quality.reviewFindings = details.findings;
+    if (stage === 'run' || stage === 'server-run' || stage === 'translate' || stage === 'render') {
+      const sourceSegments = finiteNumber(details.sourceSegments) ?? finiteNumber(details.blockCount) ?? finiteNumber(details.paragraphs);
+      const translatedSegments = finiteNumber(details.translatedSegments) ?? finiteNumber(details.translatedCount) ??
+        finiteNumber(details.translatedBlocks) ?? finiteNumber(details.translatedParagraphs) ?? finiteNumber(details.rendered);
+      if (sourceSegments !== undefined) run.runSourceSegments = sourceSegments;
+      if (translatedSegments !== undefined) run.runTranslatedSegments = translatedSegments;
+      if (finiteNumber(details.missing) !== undefined) run.runMissingSegments = details.missing;
+      if (finiteNumber(details.reviewedSegments) !== undefined) run.runReviewedSegments = details.reviewedSegments;
+      if (finiteNumber(details.findings) !== undefined) run.runReviewFindings = details.findings;
       if (finiteNumber(details.failedBatches) !== undefined) run.quality.failedBatches = details.failedBatches;
       if (details.noOp === true) run.quality.noOp = true;
     }
     if (stage === 'review-batch' && event.status !== 'started') {
-      run.quality.reviewFindings += finiteNumber(details.findingCount) ?? 0;
+      run.observedReviewFindings += finiteNumber(details.findingCount) ?? 0;
       run.quality.reviewedSegments = Math.max(
         run.quality.reviewedSegments ?? 0,
         finiteNumber(details.reviewedCount) ?? 0,
@@ -109,13 +128,10 @@ export function analyzeTranslationDiagnostics(payload) {
       run.quality.missingInResponses += finiteNumber(details.missingInResponseCount) ?? 0;
     }
     if (stage === 'chunk-result') {
-      run.quality.missingSegments = (run.quality.missingSegments ?? 0) + (finiteNumber(details.stillMissingCount) ?? 0);
+      run.observedMissingSegments += finiteNumber(details.stillMissingCount) ?? 0;
     }
     if (stage === 'batch' && event.status !== 'started') {
-      run.quality.translatedSegments = Math.max(
-        run.quality.translatedSegments ?? 0,
-        finiteNumber(details.translatedCount) ?? 0,
-      );
+      run.batchTranslatedSegments = Math.max(run.batchTranslatedSegments, finiteNumber(details.translatedCount) ?? 0);
     }
   }
 
@@ -138,10 +154,15 @@ export function analyzeTranslationDiagnostics(payload) {
       };
     }).sort((a, b) => a.stage.localeCompare(b.stage));
 
-    if (run.quality.missingSegments === undefined &&
-      run.quality.sourceSegments !== undefined && run.quality.translatedSegments !== undefined) {
-      run.quality.missingSegments = Math.max(0, run.quality.sourceSegments - run.quality.translatedSegments);
-    }
+    run.quality.sourceSegments = run.runSourceSegments;
+    run.quality.translatedSegments = run.runTranslatedSegments ?? (run.batchTranslatedSegments || undefined);
+    run.quality.missingSegments = run.runMissingSegments ?? (
+      run.runSourceSegments !== undefined && run.quality.translatedSegments !== undefined
+        ? Math.max(0, run.runSourceSegments - run.quality.translatedSegments)
+        : run.observedMissingSegments || undefined
+    );
+    run.quality.reviewedSegments = run.runReviewedSegments ?? run.quality.reviewedSegments;
+    run.quality.reviewFindings = run.runReviewFindings ?? run.observedReviewFindings;
     const status = run.terminalRunStatus === 'failed'
       ? 'failed'
       : run.terminalRunStatus === 'warning'

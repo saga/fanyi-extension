@@ -9,11 +9,27 @@ import {
 import type { Config } from '../entrypoints/utils/config';
 import type { TextBlock } from '../entrypoints/utils/blockExtractor';
 
+const diagnosticStorage = vi.hoisted(() => {
+  const state = { rows: [] as unknown[] };
+  return {
+    state,
+    get: vi.fn(async () => ({ 'translationDiagnostics.v1': state.rows })),
+    set: vi.fn(async (value: Record<string, unknown>) => {
+      state.rows = value['translationDiagnostics.v1'] as unknown[];
+    }),
+    remove: vi.fn(async () => { state.rows = []; }),
+  };
+});
+
 vi.mock('webextension-polyfill', () => ({
-  default: { runtime: { sendMessage: vi.fn() } },
+  default: {
+    runtime: { sendMessage: vi.fn() },
+    storage: { local: diagnosticStorage },
+  },
 }));
 
 import browser from 'webextension-polyfill';
+import { readTranslationDiagnostics } from '../utils/translationDiagnostics';
 
 // Mock translationDisplay to avoid actual DOM manipulation side effects
 vi.mock('../entrypoints/utils/translationDisplay', () => ({
@@ -50,6 +66,7 @@ describe('translateViaServer', () => {
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     vi.clearAllMocks();
+    diagnosticStorage.state.rows = [];
 
     // Provide a minimal document so document.documentElement.outerHTML works
     document.documentElement.innerHTML = `
@@ -97,7 +114,7 @@ describe('translateViaServer', () => {
       ['b2', document.querySelector('p')!],
     ]);
 
-    const result = await translateViaServer(baseConfig, blocks, nodeMap);
+    const result = await translateViaServer(baseConfig, blocks, nodeMap, 'web-test-run');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, options] = fetchMock.mock.calls[0]!;
@@ -131,6 +148,13 @@ describe('translateViaServer', () => {
     expect(result.translatedIds.has('b1')).toBe(true);
     expect(result.translatedIds.has('b2')).toBe(true);
     expect(result.mismatched).toBe(0);
+    const diagnosticEvents = await readTranslationDiagnostics();
+    expect(diagnosticEvents.length).toBeGreaterThan(0);
+    expect(diagnosticEvents.every((event) => event.runId === 'web-test-run')).toBe(true);
+    expect(diagnosticEvents.map((event) => event.stage)).toEqual(expect.arrayContaining([
+      'server-run', 'prepare-html', 'server-request', 'server-response', 'apply-html',
+    ]));
+    expect(JSON.stringify(diagnosticEvents)).not.toContain('sk-test-api-key');
     expect(applyBlockTranslation).toHaveBeenCalledWith(nodeMap.get('b1'), '你好世界');
     expect(applyBlockTranslation).toHaveBeenCalledWith(nodeMap.get('b2'), '这是一个测试段落。');
   });

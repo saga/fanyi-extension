@@ -502,6 +502,11 @@ export function useDocumentTranslation() {
     details: Record<string, string | number | boolean | null> = {},
   ): void {
     const at = new Date().toISOString();
+    const safeDetails = Object.fromEntries(
+      Object.entries(details).filter(([key, value]) =>
+        value !== null && value !== '' && !/error|prompt|segment.?id|token|credential|secret/i.test(key),
+      ),
+    );
     const entry: LiteraryDiagnosticEvent = {
       id: at + '-' + (++diagnosticSequence),
       runId: activeClientRunId,
@@ -509,14 +514,13 @@ export function useDocumentTranslation() {
       stage,
       status,
       message,
-      details: Object.entries(details)
-        .filter(([, value]) => value !== null && value !== '')
+      details: Object.entries(safeDetails)
         .map(([key, value]) => key + '=' + String(value))
         .join(' · '),
     };
     literaryStatus.value.diagnostics = [...literaryStatus.value.diagnostics, entry].slice(-120);
     const log = status === 'failed' ? console.error : status === 'warning' ? console.warn : console.info;
-    log.call(console, '[document-reader][trace]', JSON.stringify({ ...entry, details }));
+    log.call(console, '[document-reader][trace]', JSON.stringify({ ...entry, details: safeDetails }));
     void recordTranslationDiagnostic({
       runId: activeClientRunId, surface: 'document', stage, status,
       details: Object.fromEntries(Object.entries(details).filter(([key]) => !/error|prompt|segment.?id/i.test(key))),
@@ -1392,7 +1396,8 @@ export function useDocumentTranslation() {
       ...(options.literaryMode ? { splitOnContextChange: true } : {}),
     });
     const runId = ++generation;
-    activeClientRunId = createTranslationRunId();
+    // Retrying failed batches continues the same logical translation run so diagnostics
+    // can correlate the original failures with recovery outcomes.
     const retryStartedAt = Date.now();
     void recordTranslationDiagnostic({ runId: activeClientRunId, surface: 'document', stage: 'retry-failed', status: 'started', details: { failedBatchCount: failed.length } });
     state.value.failedBatches = [];

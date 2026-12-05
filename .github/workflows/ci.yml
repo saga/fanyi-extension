@@ -31,11 +31,6 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Check shared translation modules
-        env:
-          VOCAL_SAGA_PATH: ${{ github.workspace }}/.cross-sync/vocal-saga
-          FANYI_EXTENSION_PATH: ${{ github.workspace }}
-        run: pnpm dlx tsx .cross-sync/vocal-saga/scripts/check-sync.ts
       - name: Type check
         run: pnpm compile
       - name: Unit tests
@@ -44,3 +39,11 @@ jobs:
         run: pnpm build
       - name: Build Firefox extension
         run: pnpm build:firefox
+
+      # Keep cross-repository drift visible without skipping this repository's own
+      # typecheck, unit tests, and browser builds when the sibling project is out of sync.
+      - name: Check shared translation modules
+        env:
+          VOCAL_SAGA_PATH: ${{ github.workspace }}/.cross-sync/vocal-saga
+          FANYI_EXTENSION_PATH: ${{ github.workspace }}
+        run: pnpm dlx tsx .cross-sync/vocal-saga/scripts/check-sync.ts

@@ -996,7 +996,8 @@ export async function translatePdfJsViewer(
     startPdfJsPageWatcher(config, state, onStatus, clientRunId);
   }
 
-  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'render', status: 'completed', durationMs: Date.now() - renderStartedAt, details: { rendered: renderedCount, missing: Math.max(0, translatable.length - renderedCount), skipped: skippedCount, totalDurationMs: Date.now() - runStartedAt } });
+  const missingRenderCount = Math.max(0, translatable.length - renderedCount);
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'render', status: missingRenderCount ? 'warning' : 'completed', durationMs: Date.now() - renderStartedAt, details: { rendered: renderedCount, missing: missingRenderCount, skipped: skippedCount, paragraphs: translatable.length, totalDurationMs: Date.now() - runStartedAt } });
   logger.info(`[PdfJs][SessionSummary] clientRunId=${clientRunId} pages=${new Set(translatable.map((para) => pageNumber(para.page))).size} paragraphs=${translatable.length} rendered=${renderedCount} skipped=${skippedCount} wallMs=${Date.now() - runStartedAt}`);
   logger.debug(
     `[PdfJs] Translation complete: ${renderedCount}/${translatable.length} paragraphs rendered`,
