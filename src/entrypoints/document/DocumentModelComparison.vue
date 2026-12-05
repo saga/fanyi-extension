@@ -305,7 +305,7 @@ function comparisonTokenTotals(item: ComparisonRecord) {
     if (!Number.isFinite(input) || !Number.isFinite(output)) return null;
     return { input, output, total: Number(usage.totalTokens ?? input + output) };
   }).filter((value): value is { input: number; output: number; total: number } => value !== null);
-  return measured.reduce((sum, value) => ({
+  return measured.reduce<{ knownModels: number; input: number; output: number; total: number }>((sum, value) => ({
     knownModels: sum.knownModels + 1,
     input: sum.input + value.input,
     output: sum.output + value.output,
