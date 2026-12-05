@@ -35,11 +35,11 @@ function safeDetails(input: Record<string, unknown> = {}): Record<string, string
   const output: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(input)) {
     // Keep aggregate counters/timings and a small set of non-sensitive enum fields only.
-    if (/token|api.?key|authorization|secret|prompt|source.?text|translated.?text|payload|cookie|body|chunk.?id/i.test(key) || /^(content|html|url|contentHash|htmlContent)$/i.test(key)) continue;
+    if (/api.?key|authorization|secret|prompt|source.?text|translated.?text|payload|cookie|body|chunk.?id/i.test(key) || /^(content|html|url|contentHash|htmlContent)$/i.test(key)) continue;
     if (typeof value === 'boolean' && /^(fullyOk|warmupSkipped|noOp|cssSnapshot|mobile|cacheHit|jsonParseFailed)$/.test(key)) {
       output[key] = value;
     } else if (typeof value === 'number' && Number.isFinite(value) &&
-      /^(durationMs|totalDurationMs|httpStatus|requestBytes|responseBytes|inputBytes|outputBytes|reservedMaxTokens|outputBlocks|missingInResponseCount|htmlBytes|sourceChars|targetChars|blockCount|chunkCount|batchIndex|attempt|inputCount|translatedDelta|translatedCount|translatedBlocks|mismatchedBlocks|requestedBlocks|sourceSegments|pendingSegments|translatedSegments|completedBatches|totalWorkBatches|failedBatches|reviewedSegments|findings|failedBatchCount|remainingFailedBatches|segmentCount|reviewedCount|findingCount|lineCount|lines|paragraphs|translatable|skipped|pages|chunks|requestedParagraphs|translatedParagraphs|rendered|missing|page)$/.test(key)) {
+      /^(durationMs|totalDurationMs|httpStatus|requestBytes|responseBytes|inputBytes|outputBytes|reservedMaxTokens|outputBlocks|missingInResponseCount|htmlBytes|sourceChars|targetChars|blockCount|chunkCount|batchIndex|attempt|inputCount|recoveredCount|stillMissingCount|translatedDelta|translatedCount|translatedBlocks|mismatchedBlocks|requestedBlocks|sourceSegments|pendingSegments|translatedSegments|completedBatches|totalWorkBatches|failedBatches|reviewedSegments|findings|failedBatchCount|remainingFailedBatches|segmentCount|reviewedCount|findingCount|lineCount|lines|paragraphs|translatable|skipped|pages|chunks|requestedParagraphs|translatedParagraphs|rendered|missing|page)$/.test(key)) {
       output[key] = value;
     } else if (typeof value === 'string' && SAFE_STRING_FIELDS.has(key) &&
       /^[a-zA-Z0-9_.:-]{1,80}$/.test(value)) {

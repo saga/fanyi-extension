@@ -332,6 +332,7 @@ async function handleFullTranslation(
   // Guard every provider route, including direct DeepSeek mode that bypasses Vocal Saga.
   const parkingPageMessage = getDomainParkingPageMessage(document, window.location.href);
   if (parkingPageMessage) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { errorType: 'domain-parking-page' } });
     logger.warn('[ContentScript] Refusing to translate a likely domain-parking page:', parkingPageMessage);
     throw new Error(parkingPageMessage);
   }
@@ -339,6 +340,7 @@ async function handleFullTranslation(
   // 防御性检查：即使 start() 已经判断过，在真正发送请求前再确认一次，
   // 防止 content script 重新注入、或多入口同时触发导致重复翻译。
   if (isPageTranslated()) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'run', status: 'info', durationMs: Date.now() - runStartedAt, details: { outcome: 'already-translated' } });
     logger.debug('[ContentScript] Page already translated, skip sending request.');
     return { translated: true, observer: null };
   }
@@ -357,13 +359,13 @@ async function handleFullTranslation(
   const extractStartedAt = Date.now();
   const { blocks, chunks: defaultChunks, fullText } = prepareDocument(document);
   void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'extract', status: 'completed', durationMs: Date.now() - extractStartedAt, details: { blockCount: blocks.length } });
-  // Local Agent calls have a higher fixed cost per chunk. Use moderately larger batches to
+  // Literature Service calls have a higher fixed cost per chunk. Use moderately larger batches to
   // reduce calls; keep remote-provider chunking unchanged to preserve its prompt/KV cache behavior.
   const chunks = config.useLocalAgent
     ? buildChunks(blocks, { targetTokens: 1600, warmupTargetTokens: 800 })
     : defaultChunks;
   if (config.useLocalAgent) {
-    logger.debug('[ContentScript] Local Agent chunk plan', { chunks: chunks.length, targetTokens: 1600 });
+    logger.debug('[ContentScript] Literature Service chunk plan', { chunks: chunks.length, targetTokens: 1600 });
   }
 
   // 服务端翻译模式下，查询服务端缓存，命中即可跳过 prepareHtmlForServer 等重计算。
@@ -397,6 +399,7 @@ async function handleFullTranslation(
   setOverlayHider(overlayHider);
 
   if (blocks.length === 0) {
+    void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { errorType: 'no-translatable-content' } });
     throw new Error('没有找到可翻译的内容');
   }
 
@@ -480,11 +483,14 @@ async function handleFullTranslation(
     // 本机无 KV cache，跳过 2 个串行预热直接并行。
     config.useLocalAgent === true,
     config.translationMode || 'technical',
+    undefined,
+    clientRunId,
   );
 
-  await retryGlobalMissing(blocks, nodeMap, translatedIds, config, isMobile, effectiveStyle, voiceContext);
+  await retryGlobalMissing(blocks, nodeMap, translatedIds, config, isMobile, effectiveStyle, voiceContext, clientRunId);
 
   const missingIds = markMissingBlocks(nodeMap, translatedIds);
+  void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'run', status: missingIds.length ? 'warning' : 'completed', durationMs: Date.now() - runStartedAt, details: { blockCount: blocks.length, translatedCount: translatedIds.size, missing: missingIds.length } });
 
   const observer = setupDynamicContentObserver(state, effectiveStyle);
   setObserver(observer);

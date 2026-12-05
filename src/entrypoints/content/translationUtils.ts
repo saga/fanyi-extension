@@ -27,6 +27,7 @@ export async function retryGlobalMissing(
   isMobile: boolean,
   promptStyle?: PromptStyle,
   literaryVoiceContext?: unknown,
+  clientRunId?: string,
 ): Promise<void> {
   const stillMissingIds: string[] = [];
   for (const [id] of nodeMap) {
@@ -57,6 +58,7 @@ export async function retryGlobalMissing(
     config.useLocalAgent === true,
     config.translationMode || 'technical',
     literaryVoiceContext === undefined ? null : literaryVoiceContext,
+    clientRunId,
   );
 
   let recoveredCount = 0;

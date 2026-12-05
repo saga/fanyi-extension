@@ -253,7 +253,7 @@ export interface ChunkCallContext {
 /**
  * 批量发送 chunk 到 background，采用 warmup-then-parallel 策略：
  * 前 2 个串行（帮助远程 KV cache 构建），后续并行（桌面 4 / 移动 2）。
- * 本机 Agent 没有 KV cache 收益，调用方传 skipWarmup=true 直接全并行，
+ * Literature Service 没有 KV cache 收益，调用方传 skipWarmup=true 直接全并行，
  * 省掉 2 个串行预热（本机每单约 10s，预热即 20s）。
  */
 export async function translateChunksViaBackground(
@@ -270,9 +270,9 @@ export async function translateChunksViaBackground(
   translationMode: TranslationMode = 'technical',
   /** Pass null to deliberately skip preflight on retries when the original analysis had no result. */
   voiceContextOverride?: unknown,
+  clientRunId = createTranslationRunId(),
 ): Promise<{ allSucceeded: boolean; translatedIds: Set<string>; voiceContext: unknown }> {
   const runStartedAt = Date.now();
-  const clientRunId = createTranslationRunId();
   void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'translate', status: 'started', details: { chunkCount: chunks.length, blockCount: chunks.reduce((sum, chunk) => sum + chunk.blocks.length, 0), sourceLang, targetLang, mobile: isMobile, warmupSkipped: skipWarmup } });
   logger.debug('[ContentScript] translateChunksViaBackground called, chunks:', chunks.length);
 
@@ -287,7 +287,7 @@ export async function translateChunksViaBackground(
     (voiceContext as { entities?: unknown[] }).entities?.length ?? 0, 'entities');
   logger.debug(
     skipWarmup
-      ? `[ContentScript] Parallel dispatch=${maxConcurrency} (Local Agent; isMobile=${isMobile})`
+      ? `[ContentScript] Parallel dispatch=${maxConcurrency} (Literature Service; isMobile=${isMobile})`
       : `[ContentScript] Warmup serial, then parallel=${maxConcurrency} (remote Provider; isMobile=${isMobile})`,
   );
 
@@ -342,6 +342,19 @@ export async function translateChunksViaBackground(
             }
           },
           onChunkComplete: (outcome, recovered, stillMissing, errMsg) => {
+            void recordTranslationDiagnostic({
+              runId: clientRunId,
+              surface: 'web',
+              stage: 'chunk-result',
+              status: outcome === 'hard-failed' ? 'failed' : stillMissing > 0 ? 'warning' : 'completed',
+              durationMs: Date.now() - chunkStartedAt,
+              details: {
+                inputCount: chunk.blocks.length,
+                recoveredCount: recovered,
+                stillMissingCount: stillMissing,
+                statusLabel: outcome === 'hard-failed' ? categorizeError(errMsg || '') : outcome,
+              },
+            });
             if (outcome === 'fully-ok') stats.fullyOk++;
             else if (outcome === 'needed-retry') {
               stats.neededRetry++;

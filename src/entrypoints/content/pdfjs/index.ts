@@ -160,7 +160,7 @@ export function startPdfJsPageWatcher(
       if (missing.length > 0) {
         onStatus('正在翻译新页面...', 'loading');
         try {
-          const newlyTranslated = await translateNewParagraphs(missing, config, getPageUrl());
+          const newlyTranslated = await translateNewParagraphs(missing, config, getPageUrl(), clientRunId);
           for (const [text, translated] of newlyTranslated) translations.set(text, translated);
           void recordTranslationDiagnostic({ runId: clientRunId, surface: 'pdf', stage: 'incremental-page', status: newlyTranslated.size === missing.length ? 'completed' : 'warning', durationMs: Date.now() - pageStartedAt, details: { page: pageNo, paragraphs: missing.length, translated: newlyTranslated.size, missing: missing.length - newlyTranslated.size } });
           if (newlyTranslated.size > 0) {
@@ -631,6 +631,7 @@ async function translateNewParagraphs(
   paragraphs: PdfParagraph[],
   config: Config,
   pageUrl: string,
+  clientRunId: string,
 ): Promise<Map<string, string>> {
   const blocks: TextBlock[] = paragraphs.map((para, i) => ({
     id: `pdfjs-watch-${i}`,

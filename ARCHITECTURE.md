@@ -818,7 +818,7 @@ total=12 fullyOk=10 neededRetry=1(recovered=2,stillMissing=0) hardFailed=1 429-r
 
 客户端诊断存储在扩展本地 storage 的独立键 `translationDiagnostics.v1` 中，不与翻译缓存、文档快照或 Literature Service 数据混用。
 
-- 网页翻译在 `handleFullTranslation` 创建 client run ID；服务端缓存检查、HTML 准备、服务端请求、响应解析和 DOM 回填沿用该 ID。扩展 Provider 路径由 `translateChunksViaBackground` 独立创建 client run，记录 chunk/block 总量、成功/失败/缺失/重试恢复计数和 wall time。
+- 网页翻译在 `handleFullTranslation` 创建 client run ID；服务端缓存检查、HTML 准备、服务端请求、响应解析和 DOM 回填沿用该 ID。扩展 Provider 路径沿用 `handleFullTranslation` 创建的 client run ID，贯穿 `translateChunksViaBackground` 与全局补译，记录 chunk/block 总量、成功/失败/缺失/重试恢复计数和 wall time。
 - PDF.js 记录文本提取、HTML 组装、服务端请求/响应、翻译、覆盖层回填阶段耗时，并对滚动后增量出现的页面单独记录页码、段落数、成功数和失败类别；服务端请求复用 PDF 主 Run 的 client run ID。
 - 文档翻译记录 Run、批次耗时、失败重试、审校结果和 Run 总耗时；同一 Run 的诊断事件共享 client run ID。
 - Popup 的“导出诊断”导出最近 14 天最多 1000 条事件。JSON 带 schemaVersion，便于后续脚本分析。
