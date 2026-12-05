@@ -16,7 +16,7 @@ export type DocumentCodeBuddyEffort = 'low' | 'medium' | 'high' | 'xhigh';
 export type DocumentCodeBuddyPromptCacheRetention = 'short' | 'long';
 
 export interface DocumentCodeBuddyTaskProfile {
-  /** Empty means inherit the local Agent's project/provider model. */
+  /** Empty means inherit the Literature Service's project/provider model. */
   model: string;
   fallbackModel: string;
   thinkingMode: DocumentCodeBuddyThinkingMode;
@@ -122,7 +122,7 @@ export interface Config {
   documentUseServerTranslation: boolean;
   documentServerUrl: string;
   documentUseLocalAgent: boolean;
-  /** Automatically select the document-local Agent when health checks succeed; a manual opt-out disables this. */
+  /** Automatically select the document-Literature Service when health checks succeed; a manual opt-out disables this. */
   documentAutoSelectLocalAgent: boolean;
   documentLocalAgentProvider: LocalAgentProvider;
   documentLocalAgentUrl: string;
@@ -131,7 +131,7 @@ export interface Config {
   /** Separate CodeBuddy reasoning/prompt profile for each local document task. */
   documentCodeBuddyTaskProfiles: DocumentCodeBuddyTaskProfiles;
 
-  /** Local Agent document translation strategy; all limits are validated again by the service. */
+  /** Literature Service document translation strategy; all limits are validated again by the service. */
   documentBatchMaxSegments: number;
   documentBatchMaxSourceChars: number;
   documentTranslationConcurrency: number;
@@ -269,7 +269,7 @@ const defaultConfig: Config = {
   documentDeepseekApiKey: '',
   documentProvider: 'deepseek',
   documentPromptStyle: 'default',
-  // Local Agent document translations default to the literary workflow; web translation stays technical.
+  // Literature Service document translations default to the literary workflow; web translation stays technical.
   documentTranslationMode: 'literary',
   documentUseServerTranslation: false,
   documentServerUrl: 'https://s.sunxiunan.com/fanyi/page',

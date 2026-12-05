@@ -2740,7 +2740,7 @@ async function loadFile(file: File) {
 }
 
 /**
- * Stable, opaque identity for a parsed document. The same book gets the same local Agent
+ * Stable, opaque identity for a parsed document. The same book gets the same Literature Service
  * session scope after page reload/SQLite restore, while different books do not share SDK history.
  * This fingerprint never sends raw document text as an ID; only the hash leaves the extension.
  */
@@ -2756,7 +2756,7 @@ async function buildTranslationOptions() {
     promptStyle: config.documentPromptStyle,
     translationMode: effectiveDocumentTranslationMode.value,
     // Send exactly the prompt shown in this editor even when the user is using built-in defaults.
-    // This keeps local Agent and direct server/provider request formats consistent and editable.
+    // This keeps Literature Service and direct server/provider request formats consistent and editable.
     documentSystemPromptOverride: config.documentSystemPromptOverride?.trim() || builtInDocumentSystemPrompt.value,
     documentUserPromptTemplate: config.documentUserPromptTemplate?.trim() || BUILT_IN_USER_PROMPT_TEMPLATE,
     // 作品本身始终先在本机解析。useServerTranslation 只决定规整后的片段在哪里翻译。

@@ -6,7 +6,7 @@
 
 ### 1.1 定位
 
-浏览器扩展，将网页正文逐块翻译为中文（或其他目标语言），以双语对照方式显示。翻译路由仍包括直连 Provider、远程 Vocal Saga 服务和本机 Workbuddy/OpenCode Agent。侧栏对话另有独立执行后端选择：Vocal Saga Cloud `/api/v1/chat/completions`，或本机 `local-agent-service` `/api/agent/chat`。本机对话可选择服务端 Agent Skills，不创建 Document Project / Translation Run，也不触发文档翻译 Pipeline。
+浏览器扩展，将网页正文逐块翻译为中文（或其他目标语言），以双语对照方式显示。翻译路由仍包括直连 Provider、远程 Vocal Saga 服务和本机 Workbuddy/OpenCode Agent。侧栏对话另有独立执行后端选择：Vocal Saga Cloud `/api/v1/chat/completions`，或本机 `literature-service` `/api/agent/chat`。本机对话可选择服务端 Agent Skills，不创建 Document Project / Translation Run，也不触发文档翻译 Pipeline。
 
 ### 1.2 技术栈
 
@@ -21,7 +21,7 @@
 | 类型 | TypeScript (strict mode) |
 | 包管理 | pnpm |
 | 浏览器 polyfill | webextension-polyfill |
-| 本机服务（可选） | 独立仓库 `devweekly/vocal-saga/local-agent-service`，Express + TypeScript + SQLite；默认 `127.0.0.1:8789` |
+| 本机服务（可选） | 独立仓库 `devweekly/vocal-saga/literature-service`，Express + TypeScript + SQLite；默认 `127.0.0.1:8789` |
 
 ### 1.3 浏览器兼容
 
@@ -134,7 +134,7 @@ fanyi-extension/
 │  │  - DeepSeekTranslationService                  │   │
 │  │  - 站点规则匹配                                 │   │
 │  │  - 远程 globalQueue (concurrency=1)             │   │
-│  │  - Local Agent 独立队列 (concurrency=4)          │   │
+│  │  - Literature Service 独立队列 (concurrency=4)          │   │
 │  └──────────────────┬──────────────────────────────┘   │
 │                     │                                  │
 └─────────────────────┼─────────────────────────────────┘
@@ -149,7 +149,7 @@ fanyi-extension/
           │            │                  │
           ▼            ▼                  ▼
 ┌────────────────┐ ┌────────────────┐ ┌──────────────────┐
-│ 本机 Agent 服务 │ │ Vocal Saga     │ │ DeepSeek API     │
+│ Literature Service │ │ Vocal Saga     │ │ DeepSeek API     │
 │ 127.0.0.1:8789 │ │ /fanyi/page    │ │ api.deepseek.com │
 │ Express + TS   │ │ 远程服务模式    │ │ 直连模式          │
 │ Workbuddy/     │ └────────────────┘ └──────────────────┘
@@ -234,7 +234,7 @@ toggleTranslation → ctrl.toggle()
 #### 4.1.3 分块翻译调度 (`chunkTranslation.ts`)
 
 **warmup-then-parallel 策略**:
-- 远程 Provider：前 2 个 chunk 串行执行，尝试预热 DeepSeek Prompt Cache；本机 Agent 通过 `skipWarmup=true` 跳过预热，直接并行（桌面 4 / 移动 2）
+- 远程 Provider：前 2 个 chunk 串行执行，尝试预热 DeepSeek Prompt Cache；Literature Service 通过 `skipWarmup=true` 跳过预热，直接并行（桌面 4 / 移动 2）
 - 后续 chunk 并行执行（桌面 4 并发，移动 2 并发）
 - `TranslationQueue` 支持动态调整并发度
 
@@ -299,7 +299,7 @@ toggleTranslation → ctrl.toggle()
    └── 命中 → 直接返回
 5. 根据 Provider 选择对应队列
    ├── 远程 Provider: `globalQueue` (默认 concurrency=1)
-   └── Local Agent: `localAgentQueue` (concurrency=4)，不等待远程队列
+   └── Literature Service: `localAgentQueue` (concurrency=4)，不等待远程队列
 6. processTranslationResult() → 解析 JSON，提取 translations
    └── 宽松字段匹配: translated_text / text / translation
 7. cacheTranslation() → 缓存写入 (TTL=7天)
@@ -307,9 +307,9 @@ toggleTranslation → ctrl.toggle()
 9. sendResponse({ result, trace })
 ```
 
-`globalQueue = new TranslationQueue(1, 2, 1000)` 只用于远程/DeepSeek Provider；background.ts 为 Local Agent 建立独立的 `TranslationQueue(4, 0, 0)`，避免本机请求被远程队列串行化。
+`globalQueue = new TranslationQueue(1, 2, 1000)` 只用于远程/DeepSeek Provider；background.ts 为 Literature Service 建立独立的 `TranslationQueue(4, 0, 0)`，避免本机请求被远程队列串行化。
 - 远程 globalQueue：默认并发 1，最多重试 2 次，重试间隔 1 秒；
-- Local Agent 网页翻译队列：并发 4，不复用上述重试策略。EPUB/PDF project Agent 则在本机服务端独立调度：四槽位且启用审校时默认 2 个翻译 worker + 2 个审校 worker；关闭审校时翻译最多可用 4 个槽位，所有并发按 Session pool 大小约束。
+- Literature Service 网页翻译队列：并发 4，不复用上述重试策略。EPUB/PDF project Agent 则在本机服务端独立调度：四槽位且启用审校时默认 2 个翻译 worker + 2 个审校 worker；关闭审校时翻译最多可用 4 个槽位，所有并发按 Session pool 大小约束。
 
 ### 4.3 核心工具模块
 
@@ -602,7 +602,7 @@ interface Config {
 
 - **Popup** (`popup/App.vue`): API Key、语言对、文风、远程服务开关、本机 Provider 开关、运行时、模型、服务地址和可选 Token
 - **ConfigPanel** (`content/configPanel.ts`): 页面内旧配置面板；本机模式开启时禁用远程翻译选项，保存逻辑也会阻止它把本机流量切回远程
-- **本机服务配置**：见 `devweekly/vocal-saga/local-agent-service/README.md`；本机模式不需要 DeepSeek API Key，但如服务端设置了 Token，扩展必须配置同一 Token
+- **本机服务配置**：见 `devweekly/vocal-saga/literature-service/README.md`；本机模式不需要 DeepSeek API Key，但如服务端设置了 Token，扩展必须配置同一 Token
 
 ## 6. 构建系统
 
@@ -652,7 +652,7 @@ pnpm test           # 运行测试 (vitest run)
 
 ## 8. 数据流图
 
-### 8.1 直连 DeepSeek API 模式（非本机 Agent 模式）
+### 8.1 直连 DeepSeek API 模式（非Literature Service 模式）
 
 ```
 用户点击翻译
@@ -700,7 +700,7 @@ handleFullTranslation()
     └── EPUB/PDF 文学分析、审校 → 本机 /api/translate/document/literary/*
               │
               ▼
-       local-agent-service（Express + TypeScript）
+       literature-service（Express + TypeScript）
               ├── Workbuddy SDK 或 OpenCode CLI
               ├── request ID + provider/model + 耗时/输出长度 + 错误堆栈日志
               └── SQLite 请求历史、翻译缓存和文档恢复副本
@@ -710,9 +710,9 @@ handleFullTranslation()
 只有本机批次规划接口的失败才允许用扩展内确定性 CPU 算法继续切分。
 ```
 
-### 8.2.1 EPUB/PDF 文学翻译的预处理顺序（Local Agent）
+### 8.2.1 EPUB/PDF 文学翻译的预处理顺序（Literature Service）
 
-文学模式采用质量优先的两道门禁，Context Graph 只有 local-agent-service 的 SQLite 一份事实来源：
+文学模式采用质量优先的两道门禁，Context Graph 只有 literature-service 的 SQLite 一份事实来源：
 
 ```text
 打开文学文档 / 初始化 Project
@@ -721,7 +721,7 @@ handleFullTranslation()
   → 长篇/全书 Run：校验 source revision / analysis version / 语言方向 / 样本 / B 工作流阶段
   → 小范围显式选段（≤12 段且 ≤6,000 源文字符）：可跳过等待全书分析
   → 服务端最终校验；文风字段不完整不阻断翻译
-  → local-agent-service executeRun 再次校验
+  → literature-service executeRun 再次校验
   → 通过后才进入 running 并调用翻译模型
 ```
 
@@ -766,7 +766,7 @@ handleFullTranslation()
 
 - 远程 `globalQueue` 当前默认并发 1，是一项实现策略；是否能减少 Prompt Cache 成本取决于供应商的缓存定义、请求前缀、缓存 TTL 与服务端实现，不应把“并行请求一定 miss、串行一定命中”写成普遍事实。
 - 网页翻译主流程的 `warmup-then-parallel` 会先串行发出少量 chunk，再将后续任务以桌面 4 / 移动 2 的并发度执行；这是减少首批冷启动成本与提高吞吐的折衷，不意味着后续所有 chunk 都串行。
-- Local Agent 网页翻译不使用远程 `globalQueue`，使用独立并发 4 的队列；本机 EPUB/PDF project Agent 在四槽位且启用审校时以默认 2 个翻译 worker + 2 个 Reviewer worker 调度；关闭审校时翻译最多可用 4 个槽位。
+- Literature Service 网页翻译不使用远程 `globalQueue`，使用独立并发 4 的队列；本机 EPUB/PDF project Agent 在四槽位且启用审校时以默认 2 个翻译 worker + 2 个 Reviewer worker 调度；关闭审校时翻译最多可用 4 个槽位。
 - 调整并发前应在目标模型、真实设备和代表性章节上测量完成时间、请求失败率、成本及译文重跑噪声；不能仅凭缓存假设推导性能结论。
 
 ### 9.3 为什么不 monkey patch history
@@ -860,6 +860,6 @@ fanyi-extension 与 vocal-saga（服务端项目）共享以下模块，修改�
 
 - Conversation routing is independent of webpage/document translation provider settings.
 - Remote: Vocal Saga Cloud `POST /api/v1/chat/completions`, model catalog `GET /api/v1/models`.
-- Local: `local-agent-service` `GET /api/agent/capabilities`, `GET /api/agent/skills`, `POST /api/agent/chat`.
-- The extension sends Skill IDs only. Skill files and their content remain in `vocal-saga/local-agent-service/skills`.
+- Local: `literature-service` `GET /api/agent/capabilities`, `GET /api/agent/skills`, `POST /api/agent/chat`.
+- The extension sends Skill IDs only. Skill files and their content remain in `vocal-saga/literature-service/skills`.
 - Local chat is a standalone Agent request, not a document translation run or literary workflow.

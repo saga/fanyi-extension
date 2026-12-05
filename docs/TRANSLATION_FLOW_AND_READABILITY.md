@@ -39,7 +39,7 @@
 **关键事实（容易混淆）**：「服务端翻译」≠「服务端决定翻译哪些块」。当前路由优先级为 `useLocalAgent` → `useServerTranslation`（仅在未启用本机 Provider 且未被站点规则强制直连时）→ 直连 DeepSeek。配置面板会禁用本机模式下的远程开关，代码执行层也再次强制这一优先级。
 
 - **远程服务模式**（需要显式启用 `useServerTranslation`，它不是默认值）：扩展**本地**调用 `prepareDocument()`，用**扩展自己的 walker** 给每个块打 `data-fanyi-block-id`、产出 `blocks`/`nodeMap`，再把整页 HTML 发给 `s.sunxiunan.com/fanyi/page`。服务端**只按这些 id 翻译**，不再重新判断正文范围。
-- **本机 Agent 模式**：`useLocalAgent=true` 时，网页分块通过 background 请求本机 `/v1/chat/completions`；YouTube 字幕直接请求同一本机端点；EPUB/PDF 文档翻译、文学分析和审校请求本机服务。失败只展示错误或保留已有初译，不调用 DeepSeek 或远程 Vocal Saga 兜底。
+- **Literature Service 模式**：`useLocalAgent=true` 时，网页分块通过 background 请求本机 `/v1/chat/completions`；YouTube 字幕直接请求同一本机端点；EPUB/PDF 文档翻译、文学分析和审校请求Literature Service。失败只展示错误或保留已有初译，不调用 DeepSeek 或远程 Vocal Saga 兜底。
 - **直连 DeepSeek 模式**：本机模式关闭、远程服务模式也未开启时，分块翻译经 background 调用 DeepSeek API。
 - **`/force/` 与浏览器直译路径**：服务端 `vocal-saga` 的 `prepareDocument` **自己 walk、自己打 id**，不经过扩展 walker。
 
