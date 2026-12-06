@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isRemoteChatProvider, resolveTranslationChatRoute } from '../entrypoints/utils/chatRouting';
+import { isRemoteChatProvider, resolveTranslationChatRoute, describeRemoteChatBackendError } from '../entrypoints/utils/chatRouting';
 
 describe('resolveTranslationChatRoute', () => {
   it('本机模式始终走 Literature Service，不因 Provider 切到云端', () => {
@@ -42,5 +42,19 @@ describe('isRemoteChatProvider', () => {
     expect(isRemoteChatProvider('cloudflare')).toBe(true);
     expect(isRemoteChatProvider('gemini')).toBe(true);
     expect(isRemoteChatProvider('deepseek')).toBe(false);
+  });
+});
+
+describe('describeRemoteChatBackendError', () => {
+  it('服务端未部署时把英文错误转成可操作说明', () => {
+    expect(describeRemoteChatBackendError('gemini', 'unknown _backend: gemini'))
+      .toContain('服务端尚未支持 gemini 对话代理');
+    expect(describeRemoteChatBackendError('gemini', 'unsupported provider for client API key'))
+      .toContain('更新服务端部署');
+  });
+
+  it('其他错误不干预，沿用原始错误信息', () => {
+    expect(describeRemoteChatBackendError('gemini', 'Authentication Fails')).toBeNull();
+    expect(describeRemoteChatBackendError('gemini', '')).toBeNull();
   });
 });

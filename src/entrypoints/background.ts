@@ -1,7 +1,7 @@
 import browser from 'webextension-polyfill';
 import { DeepSeekTranslationService, type PromptStyle, type TranslationMode } from './service/deepseek';
 import { getConfig, setConfig } from './utils/config';
-import { resolveTranslationChatRoute } from './utils/chatRouting';
+import { resolveTranslationChatRoute, describeRemoteChatBackendError } from './utils/chatRouting';
 import {
   getCachedTranslation,
   cacheTranslation,
@@ -56,6 +56,7 @@ import { createNetworkCaptureController } from './utils/networkCapture';
 import { buildAgentToolInstructions, parseAgentToolRequest } from './utils/agentToolProtocol';
 import { isSidepanelPortUrl } from './utils/agentPortGuard';
 import { isBackgroundActionMessage } from './utils/backgroundMessageGuard';
+import { registerContextMenus as registerBrowserContextMenus, type ContextMenusApi } from './utils/contextMenus';
 
 import { logger } from '../utils/logger';
 import { describeRelayFailure } from '../utils/relayErrors';
@@ -287,24 +288,19 @@ export default defineBackground({
     /**
      * 每次 background 启动都幂等重建菜单：onInstalled 不会在每次重载扩展时触发，
      * 新增的"高亮"菜单必须可靠出现。
+     *
+     * 并发合并与逐项等待在 utils/contextMenus 中：启动路径与 onInstalled
+     * 路径可能同时调用，若 removeAll/create 交错执行会报
+     * "Cannot create item with duplicate id …"。高亮开关的标题按持久化
+     * 状态重建，避免 SW 重启后标题与实际模式不一致。
      */
     async function registerContextMenus(): Promise<void> {
       if (!isContextMenuSupported) return;
-      try {
-        await browser.contextMenus.removeAll();
-        const add = (id: string, title: string, contexts: string[]) => {
-          browser.contextMenus.create({ id, title, contexts } as any);
-        };
-        add('translate-page', '翻译此页面', ['page']);
-        add('restore-original', '恢复原文', ['page']);
-        add('toggle-translation', '切换译文显示', ['page']);
-        add('chat-page', '用本页内容对话', ['page']);
-        add('save-original', '保存原文', ['page']);
-        add('highlight-selection', '高亮选中文字', ['selection']);
-        add('toggle-highlight-mode', '开启高亮模式', ['page']);
-      } catch (error) {
-        logger.warn('Context menu creation failed:', error);
-      }
+      const config = await getConfig().catch(() => null);
+      await registerBrowserContextMenus(browser.contextMenus as unknown as ContextMenusApi, {
+        highlightModeEnabled: config?.highlightModeEnabled === true,
+        onCreateError: (id, error) => logger.warn(`Context menu creation failed for ${id}:`, error),
+      });
     }
     void registerContextMenus();
 
@@ -1663,8 +1659,14 @@ export default defineBackground({
                       reasoning_effort: m.effort || config.chatEffort || 'medium',
                     }),
                   });
+                  if (!response.ok) {
+                    const errBody = await response.clone().json().catch(() => null) as { error?: unknown } | null;
+                    const detail = typeof errBody?.error === 'string' ? errBody.error : '';
+                    const explained = describeRemoteChatBackendError(provider, detail);
+                    if (explained) throw new Error(explained);
+                  }
                 } else {
-                  throw new Error(`网页翻译使用的 ${translationRoute.provider} 目前不能用于网页对话；请改用 DeepSeek、OpenRouter、NVIDIA 或本机服务。`);
+                  throw new Error(`网页翻译使用的 ${translationRoute.provider} 目前不能用于网页对话；请改用 DeepSeek、Gemini、OpenRouter、NVIDIA、Cloudflare 或本机服务。`);
                 }
               } else if (backend === 'remote') {
                 const token = (m.remoteServiceToken || config.remoteServiceToken || '').trim();

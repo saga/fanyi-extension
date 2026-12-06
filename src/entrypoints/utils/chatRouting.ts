@@ -37,3 +37,16 @@ export function resolveTranslationChatRoute(args: {
   }
   return { kind: 'unsupported', provider: args.provider };
 }
+
+/**
+ * 服务端尚未部署某 Provider 的对话代理时，扩展端路由会先于服务端上线，
+ * 只把上游原始错误（unknown _backend / unsupported provider）转成可操作的中文说明，
+ * 避免用户只看到英文内部错误码。
+ */
+export function describeRemoteChatBackendError(provider: string, detail: string): string | null {
+  if (!detail) return null;
+  if (/unknown\s+_backend/i.test(detail) || /unsupported\s+provider/i.test(detail)) {
+    return `Vocal Saga 服务端尚未支持 ${provider} 对话代理（${detail}）：请更新服务端部署，或改用 DeepSeek、本机服务。`;
+  }
+  return null;
+}

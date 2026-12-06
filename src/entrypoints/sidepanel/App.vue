@@ -559,7 +559,7 @@ const translationRouteHint = computed(() => {
   if (translationRemoteSupported.value) {
     return `复用网页翻译的 ${translationProvider.value} 配置；该 Provider 的 Key 由服务端托管，对话通过 Vocal Saga 远端服务调用。`;
   }
-  return `网页翻译使用的 ${translationProvider.value} 目前不能用于网页对话；请改用 DeepSeek、OpenRouter、NVIDIA 或本机服务。`;
+  return `网页翻译使用的 ${translationProvider.value} 目前不能用于网页对话；请改用 DeepSeek、Gemini、OpenRouter、NVIDIA、Cloudflare 或本机服务。`;
 });
 const chatConfigIssues = computed(() => {
   if (chatBackend.value === 'api') {
@@ -577,7 +577,7 @@ const chatConfigIssues = computed(() => {
       return translationApiKey.value.trim() ? [] : ['网页翻译尚未填写 DeepSeek API Key'];
     }
     if (!translationRemoteSupported.value) {
-      return [`网页翻译使用的 ${translationProvider.value} 暂不支持网页对话，请改用 DeepSeek、OpenRouter、NVIDIA 或本机服务`];
+      return [`网页翻译使用的 ${translationProvider.value} 暂不支持网页对话，请改用 DeepSeek、Gemini、OpenRouter、NVIDIA、Cloudflare 或本机服务`];
     }
     return remoteServiceToken.value.trim() ? [] : [`网页翻译使用的 ${translationProvider.value} 由服务端托管，对话需要 Vocal Saga Token`];
   }
