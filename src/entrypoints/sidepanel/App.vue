@@ -370,6 +370,7 @@ import type { NetworkCapturePreference, NetworkCaptureSnapshot, NetworkRequestRe
 import { shouldUseJsonMode, type ChatUsage } from '@/entrypoints/service/chat';
 import type { AgentToolRequest } from '@/entrypoints/utils/agentToolProtocol';
 import { executeAgentToolInExtension, previewAgentPageClick, type AgentToolArtifact } from '@/entrypoints/utils/agentToolExecution';
+import { getChromeDebuggerApi, withDebuggerNotice } from '@/entrypoints/utils/debuggerNotice';
 import type { PageActionResult } from '@/entrypoints/utils/pageScriptExecution';
 import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
 import { createChatHistoryKey as historyKey } from './chatHistory';
@@ -1660,13 +1661,26 @@ async function approveAgentTool() {
   try {
     // This is called directly from the user's click. WebAuthn and optional
     // permission requests need the transient user-activation context.
-    const outcome = await executeAgentToolInExtension(
+    // page.* 工具执行期间短暂 attach debugger，让 Chrome 弹出原生的"正在调试此
+    // 浏览器"提示条；网络捕获已占用同一标签页的 CDP 时跳过，避免重复 attach。
+    const pageToolTabId = getCurrentSourceTabId();
+    const runTool = () => executeAgentToolInExtension(
       pending.request,
-      getCurrentSourceTabId(),
+      pageToolTabId,
       browser,
       pageContext.value?.url || undefined,
       pending.previewTarget,
     );
+    const outcome = pending.request.tool.startsWith('page.')
+      ? await withDebuggerNotice(runTool, {
+        tabId: pageToolTabId,
+        api: getChromeDebuggerApi(),
+        cdpAlreadyAttached: networkSnapshot.value.active
+          && networkSnapshot.value.mode === 'chromium-cdp'
+          && networkSnapshot.value.tabId === pageToolTabId,
+        minVisibleMs: 900,
+      })
+      : await runTool();
     if (outcome.sourceTabId != null) {
       // The tab was created inside a Firefox container. Make it the new chat target
       // and refresh the page context before allowing subsequent tools in this turn.
