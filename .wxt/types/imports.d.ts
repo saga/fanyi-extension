@@ -21,6 +21,7 @@ declare global {
   const defineContentScript: typeof import('wxt/utils/define-content-script').defineContentScript
   const defineUnlistedScript: typeof import('wxt/utils/define-unlisted-script').defineUnlistedScript
   const defineWxtPlugin: typeof import('wxt/utils/define-wxt-plugin').defineWxtPlugin
+  const describeRelayFailure: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors').describeRelayFailure
   const effectScope: typeof import('vue').effectScope
   const exportTranslationDiagnostics: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics').exportTranslationDiagnostics
   const fakeBrowser: typeof import('wxt/testing/fake-browser').fakeBrowser
@@ -31,6 +32,8 @@ declare global {
   const h: typeof import('vue').h
   const inject: typeof import('vue').inject
   const injectScript: typeof import('wxt/utils/inject-script').injectScript
+  const isConnectionLostError: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors').isConnectionLostError
+  const isInternalPageUrl: typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors').isInternalPageUrl
   const isProxy: typeof import('vue').isProxy
   const isReactive: typeof import('vue').isReactive
   const isReadonly: typeof import('vue').isReadonly
@@ -119,6 +122,9 @@ declare global {
   export type { Logger } from '/Users/saga/code-repos/fanyi-extension/src/utils/logger'
   import('/Users/saga/code-repos/fanyi-extension/src/utils/logger')
   // @ts-ignore
+  export type { RelayFailure } from '/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors'
+  import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors')
+  // @ts-ignore
   export type { TranslationDiagnosticStatus, TranslationDiagnosticEvent } from '/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics'
   import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')
 }
@@ -146,6 +152,7 @@ declare module 'vue' {
     readonly defineContentScript: UnwrapRef<typeof import('wxt/utils/define-content-script')['defineContentScript']>
     readonly defineUnlistedScript: UnwrapRef<typeof import('wxt/utils/define-unlisted-script')['defineUnlistedScript']>
     readonly defineWxtPlugin: UnwrapRef<typeof import('wxt/utils/define-wxt-plugin')['defineWxtPlugin']>
+    readonly describeRelayFailure: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors')['describeRelayFailure']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly exportTranslationDiagnostics: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/translationDiagnostics')['exportTranslationDiagnostics']>
     readonly fakeBrowser: UnwrapRef<typeof import('wxt/testing/fake-browser')['fakeBrowser']>
@@ -156,6 +163,8 @@ declare module 'vue' {
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectScript: UnwrapRef<typeof import('wxt/utils/inject-script')['injectScript']>
+    readonly isConnectionLostError: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors')['isConnectionLostError']>
+    readonly isInternalPageUrl: UnwrapRef<typeof import('/Users/saga/code-repos/fanyi-extension/src/utils/relayErrors')['isInternalPageUrl']>
     readonly isProxy: UnwrapRef<typeof import('vue')['isProxy']>
     readonly isReactive: UnwrapRef<typeof import('vue')['isReactive']>
     readonly isReadonly: UnwrapRef<typeof import('vue')['isReadonly']>

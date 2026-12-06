@@ -9,6 +9,11 @@ import {
   type HighlightListItem,
   type PersistedHighlightSource,
 } from './highlightStore';
+import {
+  isDuplicateSelection,
+  selectionSignature,
+  validateSelection,
+} from './selectionCapture';
 
 export { type HighlightListItem } from './highlightStore';
 
@@ -95,6 +100,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   const repository = createHighlightRepository(browser.storage.local);
   let instance: Highlighter | null = null;
   let storageKey: string | null = null;
+  let detachSelectionCapture: (() => void) | null = null;
   let restoreObserver: MutationObserver | null = null;
   let restoreTimer: ReturnType<typeof setTimeout> | undefined;
   let restoreDeadline: ReturnType<typeof setTimeout> | undefined;
@@ -136,6 +142,8 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
 
   function disposeCurrentPage(removeWrappers: boolean): void {
     stopRestoreRetry();
+    detachSelectionCapture?.();
+    detachSelectionCapture = null;
     pageRecords.clear();
     if (!instance) {
       storageKey = null;
@@ -205,11 +213,70 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     }, RESTORE_RETRY_WINDOW_MS);
   }
 
+  /**
+   * 自己接管选区触发：捕获阶段的 pointerup/keyup/selectionchange 读取当前选区，
+   * 交给 fromRange 渲染。这样站点在冒泡阶段 stopPropagation() 也拦不住划词。
+   * 刻意不调用 highlighter.run()——它绑定的是冒泡 mouseup，正是失效的根源。
+   */
+  function installSelectionCapture(highlighter: Highlighter): () => void {
+    let pointerActive = false;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastSelection: { signature: string; at: number } | null = null;
+
+    const commit = () => {
+      if (instance !== highlighter) return;
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+      const valid = validateSelection(selection, document, EXCEPT_SELECTORS);
+      if (!valid) return;
+      const signature = selectionSignature(valid.text, valid.range);
+      const now = Date.now();
+      if (isDuplicateSelection(signature, lastSelection, now)) return;
+      lastSelection = { signature, at: now };
+      try {
+        highlighter.fromRange(valid.range, { selection: 'clear' });
+      } catch (error) {
+        lastSelection = null;
+        logger.debug('[Highlighter] 选区未能转换为高亮:', error);
+      }
+    };
+
+    const onPointerDown = () => { pointerActive = true; };
+    const onPointerEnd = () => {
+      pointerActive = false;
+      queueMicrotask(commit);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.shiftKey || event.key === 'a' || event.key === 'A') queueMicrotask(commit);
+    };
+    const onSelectionChange = () => {
+      if (pointerActive) return;
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(commit, 180);
+    };
+
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointerup', onPointerEnd, true);
+    document.addEventListener('pointercancel', onPointerEnd, true);
+    document.addEventListener('mouseup', onPointerEnd, true);
+    document.addEventListener('touchend', onPointerEnd, true);
+    document.addEventListener('keyup', onKeyUp as EventListener, true);
+    document.addEventListener('selectionchange', onSelectionChange, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointerup', onPointerEnd, true);
+      document.removeEventListener('pointercancel', onPointerEnd, true);
+      document.removeEventListener('mouseup', onPointerEnd, true);
+      document.removeEventListener('touchend', onPointerEnd, true);
+      document.removeEventListener('keyup', onKeyUp as EventListener, true);
+      document.removeEventListener('selectionchange', onSelectionChange, true);
+      if (settleTimer) clearTimeout(settleTimer);
+    };
+  }
+
   async function activatePage(pageUrl: string, currentGeneration: number): Promise<void> {
-    await waitForDomToSettle();
+    const key = await createHighlightStorageKey(pageUrl);
     if (currentGeneration !== generation || requestedPageUrl !== pageUrl) return;
 
-    const key = await createHighlightStorageKey(pageUrl);
     let saved: PersistedHighlightSource[] = [];
     if (!storageUnavailable) {
       try {
@@ -247,12 +314,16 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
 
     instance = highlighter;
     storageKey = key;
+    // 立即开放划词，不等 DOM 静止（最长 1.8s），否则页面刚加载时用户划词无反应。
+    detachSelectionCapture = installSelectionCapture(highlighter);
+
+    await waitForDomToSettle();
+    if (currentGeneration !== generation || requestedPageUrl !== pageUrl) return;
+
     let restoredCount = 0;
     for (const record of saved) {
       if (restoreOne(highlighter, record)) restoredCount += 1;
     }
-
-    highlighter.run();
     restoreWithRetry(highlighter, saved.filter((record) => highlighter.getDoms(record.id).length === 0));
     logger.debug('[Highlighter] 已启动本页高亮。', { restored: restoredCount, saved: saved.length });
   }

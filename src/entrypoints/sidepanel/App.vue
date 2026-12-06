@@ -377,6 +377,7 @@ import { createChatHistoryKey as historyKey } from './chatHistory';
 import { CHAT_API_DEFAULTS, validateChatApiSettings } from '@/entrypoints/service/chatApi';
 import { buildChatModelChoices, defaultTranslationModel, isModelForOtherProvider, translationProviderModelChoices } from '@/entrypoints/utils/chatModelChoices';
 import { isRemoteChatProvider } from '@/entrypoints/utils/chatRouting';
+import { describeRelayFailure } from '@/utils/relayErrors';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -1135,12 +1136,17 @@ function getCurrentSourceTabId(): number | undefined {
 async function sendHighlightMessage<T>(message: Record<string, unknown>): Promise<T> {
   const tabId = getCurrentSourceTabId();
   if (tabId == null) throw new Error('找不到来源页面，无法管理高亮');
-  const resp = (await browser.runtime.sendMessage({
-    action: 'relayToContent',
-    tabId,
-    message,
-  })) as { success: boolean; response?: unknown; error?: string };
-  if (!resp.success) throw new Error(resp.error || '无法连接页面，请刷新后重试');
+  let resp: { success: boolean; response?: unknown; error?: string };
+  try {
+    resp = (await browser.runtime.sendMessage({
+      action: 'relayToContent',
+      tabId,
+      message,
+    })) as { success: boolean; response?: unknown; error?: string };
+  } catch (error) {
+    throw new Error(describeRelayFailure(error, pageContext.value?.url).message);
+  }
+  if (!resp.success) throw new Error(describeRelayFailure(resp.error ?? 'relay failed', pageContext.value?.url).message);
   return resp.response as T;
 }
 

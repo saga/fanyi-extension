@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import {
+  isDuplicateSelection,
+  selectionSignature,
+  validateSelection,
+  type SelectionLike,
+} from '../entrypoints/content/selectionCapture';
+
+function makeSelection(
+  range: Range | null,
+  text: string,
+  collapsed = false,
+): SelectionLike {
+  return {
+    isCollapsed: collapsed,
+    rangeCount: range ? 1 : 0,
+    getRangeAt: () => range as Range,
+    toString: () => text,
+  };
+}
+
+function selectText(paragraph: Element, start: number, end: number): Range {
+  const range = document.createRange();
+  range.setStart(paragraph.firstChild!, start);
+  range.setEnd(paragraph.firstChild!, end);
+  return range;
+}
+
+describe('web selection capture', () => {
+  const exceptSelectors = ['button', 'input', '[contenteditable="true"]', '.fanyi-config-panel'];
+
+  it('accepts a non-empty selection inside the page root', () => {
+    document.body.innerHTML = '<p>hello world</p>';
+    const paragraph = document.querySelector('p')!;
+    const range = selectText(paragraph, 0, 5);
+    const result = validateSelection(makeSelection(range, 'hello'), document, exceptSelectors);
+    expect(result).not.toBeNull();
+    expect(result?.text).toBe('hello');
+  });
+
+  it('rejects collapsed, empty and whitespace-only selections', () => {
+    document.body.innerHTML = '<p>hello world</p>';
+    const paragraph = document.querySelector('p')!;
+    const range = selectText(paragraph, 0, 5);
+    expect(validateSelection(null, document, exceptSelectors)).toBeNull();
+    expect(validateSelection(makeSelection(range, '', true), document, exceptSelectors)).toBeNull();
+    expect(validateSelection(makeSelection(range, '   '), document, exceptSelectors)).toBeNull();
+    expect(validateSelection(makeSelection(range, '  '), document, exceptSelectors, { minLength: 3 })).toBeNull();
+  });
+
+  it('rejects selections starting in form controls or editable regions', () => {
+    document.body.innerHTML = '<button>press me</button><div contenteditable="true">edit me</div>';
+    const button = document.querySelector('button')!;
+    const editable = document.querySelector('[contenteditable="true"]')!;
+    expect(validateSelection(
+      makeSelection(selectText(button, 0, 4), 'press'), document, exceptSelectors,
+    )).toBeNull();
+    expect(validateSelection(
+      makeSelection(selectText(editable, 0, 4), 'edit'), document, exceptSelectors,
+    )).toBeNull();
+  });
+
+  it('rejects selections outside the given root', () => {
+    document.body.innerHTML = '<p>inside</p>';
+    const other = document.createElement('div');
+    other.innerHTML = '<span>outside</span>';
+    const range = document.createRange();
+    range.setStart(other.firstChild!.firstChild!, 0);
+    range.setEnd(other.firstChild!.firstChild!, 4);
+    expect(validateSelection(makeSelection(range, 'outside'), document, exceptSelectors)).toBeNull();
+  });
+
+  it('deduplicates repeated events for the same selection in a short window', () => {
+    document.body.innerHTML = '<p>hello world</p>';
+    const paragraph = document.querySelector('p')!;
+    const range = selectText(paragraph, 0, 5);
+    const signature = selectionSignature('hello', range);
+    const seen = { signature, at: 1000 };
+    expect(isDuplicateSelection(signature, seen, 1100)).toBe(true);
+    expect(isDuplicateSelection(signature, seen, 1500)).toBe(false);
+    expect(isDuplicateSelection('other', seen, 1100)).toBe(false);
+    expect(isDuplicateSelection(signature, null, 1100)).toBe(false);
+  });
+});

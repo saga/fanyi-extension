@@ -56,6 +56,7 @@ import { isSidepanelPortUrl } from './utils/agentPortGuard';
 import { isBackgroundActionMessage } from './utils/backgroundMessageGuard';
 
 import { logger } from '../utils/logger';
+import { describeRelayFailure } from '../utils/relayErrors';
 export default defineBackground({
   persistent: {
     safari: false,
@@ -1403,20 +1404,20 @@ export default defineBackground({
       message: RelayToContentMessage,
       sendResponse: (response: RelayToContentResponse) => void
     ) {
+      let tabUrl: string | undefined;
       try {
+        const tab = await browser.tabs.get(message.tabId).catch(() => null);
+        tabUrl = tab?.url ?? undefined;
         const response = await browser.tabs.sendMessage(message.tabId, message.message);
         sendResponse({ success: true, response: response ?? null });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'relay failed';
-        const isConnectionLost =
-          msg.includes('Could not establish connection') ||
-          msg.includes('Receiving end does not exist');
-        if (isConnectionLost) {
-          logger.debug('[Background] relayToContent: 目标页无 content script:', msg);
-        } else {
+        const failure = describeRelayFailure(error, tabUrl);
+        if (failure.kind === 'other') {
           logger.error('[Background] relayToContent error:', error);
+        } else {
+          logger.debug('[Background] relayToContent:', failure.kind, error);
         }
-        sendResponse({ success: false, error: msg });
+        sendResponse({ success: false, error: failure.message });
       }
     }
 
