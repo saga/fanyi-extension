@@ -581,7 +581,7 @@ const chatConfigIssues = computed(() => {
   }
   return [];
 });
-const pageControlSummary = computed(() => `${pageControlSourceLabel.value} · ${pagePermissionLabel.value}`);
+const pageControlSummary = computed(() => pageControlSourceLabel.value);
 const pageToolsSummary = computed(() => `网络 ${networkSnapshot.value.requests.length} 条 · Cookie ${cookieRecords.value.length} 项`);
 const hasConfigAlerts = computed(() => chatConfigIssues.value.length > 0 || !!chatOptionsError.value);
 
