@@ -94,9 +94,6 @@
           </datalist>
         </label>
         <p v-if="chatBackend === 'translation'" class="field-hint chat-wide">{{ translationRouteHint }}</p>
-        <p v-if="translationNeedsRemoteToken" class="field-hint chat-wide">
-          留空 Token 时只能使用 DeepSeek 或本机服务；填写后会复用 Vocal Saga 远端服务。
-        </p>
 
         <template v-if="chatBackend === 'api'">
           <label>API Provider
@@ -256,6 +253,12 @@
     </section>
 
     <template v-else>
+    <!-- 发送被配置闸门拦下时必须在对话视图可见，否则用户会以为点击“发送”没有反应。 -->
+    <div v-if="chatConfigIssues.length || chatOptionsError" class="banner config-warning" role="alert">
+      {{ chatConfigIssues.length ? '配置未完成：' + chatConfigIssues.join('；') : chatOptionsError }}
+      <button type="button" class="banner-action" @click="activeTab = 'settings'">去设置</button>
+    </div>
+
     <!-- KV Cache 命中率指示（多轮时 system 前缀命中缓存，输入 token 大幅下降） -->
     <div v-if="usageText" class="usage-hint">{{ usageText }}</div>
 
@@ -543,12 +546,6 @@ const backendSummary = computed(() => chatBackend.value === 'api'
   ? `${chatProvider.value} · ${chatModel.value || '默认模型'}`
   : chatBackend.value === 'translation' ? `沿用翻译 · ${translationRouteLabel.value} · ${chatModel.value || '默认模型'}`
   : chatBackend.value === 'remote' ? 'Vocal Saga' : chatBackend.value === 'workbuddy' ? 'Workbuddy' : chatBackend.value === 'opencode' ? 'OpenCode' : '模型 API');
-const translationNeedsRemoteToken = computed(() =>
-  chatBackend.value === 'translation'
-  && !translationUseLocalAgent.value
-  && translationRemoteSupported.value
-  && translationProvider.value !== 'deepseek'
-  && !remoteServiceToken.value.trim());
 const translationRouteHint = computed(() => {
   if (translationUseLocalAgent.value) {
     return `复用网页翻译的本机 ${translationLocalProvider.value === 'opencode' ? 'OpenCode' : 'Workbuddy'} 服务和模型，不会切到云端。`;
@@ -557,7 +554,7 @@ const translationRouteHint = computed(() => {
     return '复用网页翻译的服务端地址和 DeepSeek API Key，不需要另填远端 Token。';
   }
   if (translationRemoteSupported.value) {
-    return `复用网页翻译的 ${translationProvider.value} 配置；该 Provider 的 Key 由服务端托管，对话通过 Vocal Saga 远端服务调用。`;
+    return `复用网页翻译的 ${translationProvider.value} 配置和同一个服务端；Key 由服务端托管，无需另填 Vocal Saga Token。服务端需支持匿名限流的 /api/chat/completions。`;
   }
   return `网页翻译使用的 ${translationProvider.value} 目前不能用于网页对话；请改用 DeepSeek、Gemini、OpenRouter、NVIDIA、Cloudflare 或本机服务。`;
 });
@@ -579,7 +576,7 @@ const chatConfigIssues = computed(() => {
     if (!translationRemoteSupported.value) {
       return [`网页翻译使用的 ${translationProvider.value} 暂不支持网页对话，请改用 DeepSeek、Gemini、OpenRouter、NVIDIA、Cloudflare 或本机服务`];
     }
-    return remoteServiceToken.value.trim() ? [] : [`网页翻译使用的 ${translationProvider.value} 由服务端托管，对话需要 Vocal Saga Token`];
+    return [];
   }
   return [];
 });
@@ -2385,6 +2382,16 @@ onUnmounted(() => {
 .banner.config-warning {
   background: #fffbe6;
   color: #ad6800;
+}
+.banner-action {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
 }
 .settings-pane > .banner {
   border: 1px solid #ffe58f;

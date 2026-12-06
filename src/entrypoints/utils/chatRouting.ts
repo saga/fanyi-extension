@@ -7,7 +7,7 @@ export type RemoteChatProvider = typeof REMOTE_CHAT_PROVIDERS[number];
 export type TranslationChatRoute =
   | { kind: 'local-agent'; agentProvider: LocalAgentProvider }
   | { kind: 'deepseek' }
-  | { kind: 'remote'; provider: RemoteChatProvider }
+  | { kind: 'translation-config'; provider: RemoteChatProvider }
   | { kind: 'unsupported'; provider: Provider };
 
 export function isRemoteChatProvider(provider: string): provider is RemoteChatProvider {
@@ -18,7 +18,8 @@ export function isRemoteChatProvider(provider: string): provider is RemoteChatPr
  * 决定“沿用网页翻译配置”的对话实际走哪条链路。
  *
  * 与 background.ts 的真实请求路由共用同一份判断，避免 UI 声称可用而后端拒绝。
- * Gemini 走服务端托管的 GEMINI_API_KEY（与网页翻译一致），通过远端服务调用。
+ * Gemini/OpenRouter/NVIDIA/Cloudflare 走服务端托管的 Key（与 /fanyi/page 一致），
+ * 通过匿名但限流的 /api/chat/completions 调用，不需要另填 AUTH_KEY。
  * OpenCode 只有在 useLocalAgent 时可用；否则明确标记 unsupported。
  */
 export function resolveTranslationChatRoute(args: {
@@ -33,7 +34,7 @@ export function resolveTranslationChatRoute(args: {
     return { kind: 'deepseek' };
   }
   if (isRemoteChatProvider(args.provider)) {
-    return { kind: 'remote', provider: args.provider };
+    return { kind: 'translation-config', provider: args.provider };
   }
   return { kind: 'unsupported', provider: args.provider };
 }

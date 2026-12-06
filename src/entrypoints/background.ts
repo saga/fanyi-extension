@@ -1584,7 +1584,7 @@ export default defineBackground({
               let response: Response;
               if (backend === 'translation') {
                 // 沿用网页翻译：本机模式跟随本机服务；DeepSeek 用客户端 Key；
-                // 其他服务端托管 Provider 通过 Vocal Saga 远端服务，不泄露服务端 Key。
+                // 其他服务端托管 Provider 走同一 server 的匿名限流 chat 路由。
                 const translationRoute = resolveTranslationChatRoute({
                   useLocalAgent: !!config.useLocalAgent,
                   localAgentProvider: config.localAgentProvider || 'workbuddy',
@@ -1637,20 +1637,16 @@ export default defineBackground({
                       model: m.model || config.chatModel || 'deepseek-v4-flash',
                     });
                   }
-                } else if (translationRoute.kind === 'remote') {
+                } else if (translationRoute.kind === 'translation-config') {
                   const provider = translationRoute.provider;
-                  const token = (m.remoteServiceToken || config.remoteServiceToken || '').trim();
-                  if (!token) {
-                    throw new Error(`网页翻译使用的 ${provider} 由服务端托管，对话需要 Vocal Saga 远端 Token；请填写 Token，或改用 DeepSeek / 本机服务。`);
-                  }
                   const base = new URL(config.serverUrl || 'https://s.sunxiunan.com/fanyi/page');
-                  const endpoint = new URL('/api/v1/chat/completions', base).toString();
+                  const endpoint = new URL('/api/chat/completions', base).toString();
                   response = await fetch(endpoint, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                    headers: { 'Content-Type': 'application/json' },
                     signal: controller.signal,
                     body: JSON.stringify({
-                      _backend: provider,
+                      provider,
                       model: m.model || config.chatModel || '',
                       messages: llmMessages,
                       stream: false,
@@ -1659,6 +1655,9 @@ export default defineBackground({
                       reasoning_effort: m.effort || config.chatEffort || 'medium',
                     }),
                   });
+                  if (response.status === 404) {
+                    throw new Error('Vocal Saga 服务端尚未部署 /api/chat/completions；请更新服务端部署后再使用“沿用网页翻译配置”。');
+                  }
                   if (!response.ok) {
                     const errBody = await response.clone().json().catch(() => null) as { error?: unknown } | null;
                     const detail = typeof errBody?.error === 'string' ? errBody.error : '';

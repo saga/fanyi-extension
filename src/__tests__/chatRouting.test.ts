@@ -18,12 +18,12 @@ describe('resolveTranslationChatRoute', () => {
     })).toEqual({ kind: 'deepseek' });
   });
 
-  it.each(['openrouter', 'nvidia', 'cloudflare', 'gemini'] as const)('%s 通过 Vocal Saga 远端服务', (provider) => {
+  it.each(['openrouter', 'nvidia', 'cloudflare', 'gemini'] as const)('%s 复用网页翻译的服务端配置和 Key', (provider) => {
     expect(resolveTranslationChatRoute({
       useLocalAgent: false,
       localAgentProvider: 'workbuddy',
       provider,
-    })).toEqual({ kind: 'remote', provider });
+    })).toEqual({ kind: 'translation-config', provider });
   });
 
   it('OpenCode 未启用本机模式时明确标记 unsupported', () => {
