@@ -239,6 +239,8 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     let keyboardSelecting = false;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let lastSelection: { signature: string; at: number } | null = null;
+    // 高亮后保留选区，包装节点会改变 Range 偏移，因此按文本而不是偏移阻止重复提交。
+    let lastCommittedText: string | null = null;
     // 右键"高亮"时选区可能已被折叠；缓存 Range 让菜单仍能命中刚才选中的文字。
     let cachedRange: Range | null = null;
     let cachedText = '';
@@ -251,25 +253,48 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     const remember = () => {
       const valid = validateSelection(currentSelection(), document, EXCEPT_SELECTORS);
       // 选区被右键/失焦折叠时不清除缓存：菜单消息随后还要用它。
-      if (!valid) return;
+      // 但折叠意味着一次新的选择过程，允许再次提交相同文本。
+      if (!valid) {
+        lastCommittedText = null;
+        return;
+      }
       cachedRange = valid.range.cloneRange();
       cachedText = valid.text;
       cachedAt = Date.now();
     };
 
+    /** fromRange 会拆文本节点，浏览器会把原选区清空；用高亮包装节点重建同一段选区。 */
+    const restoreSelection = (doms: HTMLElement[]) => {
+      const first = doms[0];
+      const last = doms[doms.length - 1];
+      if (!first || !last) return;
+      const selection = currentSelection();
+      if (!selection) return;
+      const restored = document.createRange();
+      restored.setStartBefore(first);
+      restored.setEndAfter(last);
+      selection.removeAllRanges();
+      selection.addRange(restored);
+    };
+
     const applyRange = (range: Range, text: string, dedupe: boolean): boolean => {
       if (instance !== highlighter) return false;
       const signature = selectionSignature(text, range);
+      const committedText = normalizeSelectionText(text);
       const now = Date.now();
-      if (dedupe && isDuplicateSelection(signature, lastSelection, now)) return false;
+      if (dedupe && (committedText === lastCommittedText
+        || isDuplicateSelection(signature, lastSelection, now))) return false;
       if (dedupe) lastSelection = { signature, at: now };
       try {
-        const source = highlighter.fromRange(range, { selection: 'clear' });
+        // keep 而不是 clear：库在包装文本时会清掉原生选区，随后由我们按包装节点重建。
+        const source = highlighter.fromRange(range, { selection: 'keep' });
         if (!source) {
           if (dedupe) lastSelection = null;
           logger.debug('[Highlighter] 选区未能转换为高亮。');
           return false;
         }
+        lastCommittedText = committedText;
+        restoreSelection(highlighter.getDoms(source.id));
         return true;
       } catch (error) {
         if (dedupe) lastSelection = null;
