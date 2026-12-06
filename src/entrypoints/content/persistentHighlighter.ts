@@ -11,7 +11,9 @@ import {
 } from './highlightStore';
 import {
   isDuplicateSelection,
+  isKeyboardSelectionKey,
   selectionSignature,
+  shouldCommitOnKeyUp,
   validateSelection,
 } from './selectionCapture';
 
@@ -217,9 +219,11 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
    * 自己接管选区触发：捕获阶段的 pointerup/keyup/selectionchange 读取当前选区，
    * 交给 fromRange 渲染。这样站点在冒泡阶段 stopPropagation() 也拦不住划词。
    * 刻意不调用 highlighter.run()——它绑定的是冒泡 mouseup，正是失效的根源。
+   * 键盘选区要等 Shift 松开或选区静默后才提交；中途提交会清空选区，把选词截断。
    */
   function installSelectionCapture(highlighter: Highlighter): () => void {
     let pointerActive = false;
+    let keyboardSelecting = false;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let lastSelection: { signature: string; at: number } | null = null;
 
@@ -240,18 +244,33 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       }
     };
 
-    const onPointerDown = () => { pointerActive = true; };
+    const scheduleCommit = () => {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(commit, 180);
+    };
+    const onPointerDown = () => {
+      pointerActive = true;
+      keyboardSelecting = false;
+      if (settleTimer) clearTimeout(settleTimer);
+    };
     const onPointerEnd = () => {
       pointerActive = false;
       queueMicrotask(commit);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.shiftKey && isKeyboardSelectionKey(event.key)) keyboardSelecting = true;
+    };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.shiftKey || event.key === 'a' || event.key === 'A') queueMicrotask(commit);
+      if (event.key === 'Shift') {
+        keyboardSelecting = false;
+      } else if (!shouldCommitOnKeyUp(event)) {
+        return;
+      }
+      scheduleCommit();
     };
     const onSelectionChange = () => {
-      if (pointerActive) return;
-      if (settleTimer) clearTimeout(settleTimer);
-      settleTimer = setTimeout(commit, 180);
+      if (pointerActive || keyboardSelecting) return;
+      scheduleCommit();
     };
 
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -259,6 +278,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     document.addEventListener('pointercancel', onPointerEnd, true);
     document.addEventListener('mouseup', onPointerEnd, true);
     document.addEventListener('touchend', onPointerEnd, true);
+    document.addEventListener('keydown', onKeyDown as EventListener, true);
     document.addEventListener('keyup', onKeyUp as EventListener, true);
     document.addEventListener('selectionchange', onSelectionChange, true);
     return () => {
@@ -267,6 +287,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       document.removeEventListener('pointercancel', onPointerEnd, true);
       document.removeEventListener('mouseup', onPointerEnd, true);
       document.removeEventListener('touchend', onPointerEnd, true);
+      document.removeEventListener('keydown', onKeyDown as EventListener, true);
       document.removeEventListener('keyup', onKeyUp as EventListener, true);
       document.removeEventListener('selectionchange', onSelectionChange, true);
       if (settleTimer) clearTimeout(settleTimer);

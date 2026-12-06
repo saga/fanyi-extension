@@ -98,3 +98,26 @@ export function selectionSignature(text: string, range: Range): string {
   const parentTag = parent?.tagName ?? '';
   return `${parentTag}|${start.nodeType}:${range.startOffset}|${end.nodeType}:${range.endOffset}|${text.length}|${text.slice(0, 60)}`;
 }
+
+const KEYBOARD_SELECTION_KEYS = new Set([
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
+]);
+
+/** Shift + 这些键会延长键盘选区；期间不应提交高亮，否则选区会被 fromRange 清空。 */
+export function isKeyboardSelectionKey(key: string): boolean {
+  return KEYBOARD_SELECTION_KEYS.has(key);
+}
+
+/**
+ * 键盘选区结束的信号：松开 Shift，或 Ctrl/Cmd+A 全选。
+ * Shift+方向键的 keyup 不算结束——选区还在继续延长。
+ */
+export function shouldCommitOnKeyUp(event: {
+  key: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+}): boolean {
+  if (event.key === 'Shift') return true;
+  return (event.ctrlKey || event.metaKey) === true && event.key.toLowerCase() === 'a';
+}

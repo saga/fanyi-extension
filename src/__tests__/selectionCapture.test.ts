@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   isDuplicateSelection,
+  isKeyboardSelectionKey,
   selectionSignature,
+  shouldCommitOnKeyUp,
   validateSelection,
   type SelectionLike,
 } from '../entrypoints/content/selectionCapture';
@@ -68,6 +70,22 @@ describe('web selection capture', () => {
     range.setStart(other.firstChild!.firstChild!, 0);
     range.setEnd(other.firstChild!.firstChild!, 4);
     expect(validateSelection(makeSelection(range, 'outside'), document, exceptSelectors)).toBeNull();
+  });
+
+  it('treats Shift+direction keys as selection extension, not completion', () => {
+    expect(isKeyboardSelectionKey('ArrowRight')).toBe(true);
+    expect(isKeyboardSelectionKey('Home')).toBe(true);
+    expect(isKeyboardSelectionKey('PageDown')).toBe(true);
+    expect(isKeyboardSelectionKey('Shift')).toBe(false);
+    expect(isKeyboardSelectionKey('a')).toBe(false);
+    expect(shouldCommitOnKeyUp({ key: 'ArrowRight', shiftKey: true })).toBe(false);
+    expect(shouldCommitOnKeyUp({ key: 'a' })).toBe(false);
+  });
+
+  it('commits a keyboard selection only after Shift release or select-all', () => {
+    expect(shouldCommitOnKeyUp({ key: 'Shift', shiftKey: false })).toBe(true);
+    expect(shouldCommitOnKeyUp({ key: 'a', ctrlKey: true })).toBe(true);
+    expect(shouldCommitOnKeyUp({ key: 'A', metaKey: true })).toBe(true);
   });
 
   it('deduplicates repeated events for the same selection in a short window', () => {
