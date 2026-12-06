@@ -18,7 +18,7 @@ describe('resolveTranslationChatRoute', () => {
     })).toEqual({ kind: 'deepseek' });
   });
 
-  it.each(['openrouter', 'nvidia', 'cloudflare'] as const)('%s 通过 Vocal Saga 远端服务', (provider) => {
+  it.each(['openrouter', 'nvidia', 'cloudflare', 'gemini'] as const)('%s 通过 Vocal Saga 远端服务', (provider) => {
     expect(resolveTranslationChatRoute({
       useLocalAgent: false,
       localAgentProvider: 'workbuddy',
@@ -26,12 +26,12 @@ describe('resolveTranslationChatRoute', () => {
     })).toEqual({ kind: 'remote', provider });
   });
 
-  it.each(['gemini', 'opencode'] as const)('%s 没有对话代理时明确标记 unsupported', (provider) => {
+  it('OpenCode 未启用本机模式时明确标记 unsupported', () => {
     expect(resolveTranslationChatRoute({
       useLocalAgent: false,
       localAgentProvider: 'workbuddy',
-      provider,
-    })).toEqual({ kind: 'unsupported', provider });
+      provider: 'opencode',
+    })).toEqual({ kind: 'unsupported', provider: 'opencode' });
   });
 });
 
@@ -40,7 +40,7 @@ describe('isRemoteChatProvider', () => {
     expect(isRemoteChatProvider('openrouter')).toBe(true);
     expect(isRemoteChatProvider('nvidia')).toBe(true);
     expect(isRemoteChatProvider('cloudflare')).toBe(true);
-    expect(isRemoteChatProvider('gemini')).toBe(false);
+    expect(isRemoteChatProvider('gemini')).toBe(true);
     expect(isRemoteChatProvider('deepseek')).toBe(false);
   });
 });

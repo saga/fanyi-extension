@@ -1,7 +1,7 @@
 import type { LocalAgentProvider, Provider } from './config';
 
-/** Vocal Saga `/api/v1/chat/completions` 对话代理支持的后端。 */
-export const REMOTE_CHAT_PROVIDERS = ['openrouter', 'nvidia', 'cloudflare'] as const;
+/** Vocal Saga 对话代理支持的后端（含 Gemini 的 OpenAI 兼容层）。 */
+export const REMOTE_CHAT_PROVIDERS = ['openrouter', 'nvidia', 'cloudflare', 'gemini'] as const;
 export type RemoteChatProvider = typeof REMOTE_CHAT_PROVIDERS[number];
 
 export type TranslationChatRoute =
@@ -18,8 +18,8 @@ export function isRemoteChatProvider(provider: string): provider is RemoteChatPr
  * 决定“沿用网页翻译配置”的对话实际走哪条链路。
  *
  * 与 background.ts 的真实请求路由共用同一份判断，避免 UI 声称可用而后端拒绝。
- * 注意：Gemini 等服务端托管 Provider 目前没有对话代理，必须明确标记为 unsupported，
- * 不能静默切换 Provider 或伪装成可用。
+ * Gemini 走服务端托管的 GEMINI_API_KEY（与网页翻译一致），通过远端服务调用。
+ * OpenCode 只有在 useLocalAgent 时可用；否则明确标记 unsupported。
  */
 export function resolveTranslationChatRoute(args: {
   useLocalAgent: boolean;
