@@ -602,10 +602,10 @@ const manualContextHint = computed(() => {
     return '扩展尚未获得全站访问权限，请在扩展管理页将网站访问设置为“所有网站”，或粘贴正文继续对话。';
   }
   if (!pageContext.value?.url && resolvedSourceTabId.value == null) {
-    return '当前侧栏没有关联到可读取的网页（例如从扩展弹窗直接打开、或当前是浏览器内部页/扩展页）。请打开一个普通网页后点“重新加载”，也可以粘贴正文继续对话。';
+    return '当前侧栏没有关联到可读取的网页（例如从扩展弹窗直接打开）。请打开一个网页后点“重新加载”，也可以粘贴正文继续对话。';
   }
   if (pagePermissionState.value === 'unknown' && pageContext.value?.url) {
-    return `无法自动读取 ${pageContext.value.url} 的正文：浏览器内部页、扩展页、Chrome Web Store、PDF 查看器等页面可能禁止扩展读取；本地文件还需要在扩展详情中开启“允许访问文件网址”。可以粘贴正文继续对话。`;
+    return `无法自动读取 ${pageContext.value.url} 的正文：脚本注入与 CDP DOM 兜底均未取到内容；本地文件还需要在扩展详情中开启“允许访问文件网址”。可以粘贴正文继续对话。`;
   }
   return '无法自动读取当前网页正文，可以粘贴正文继续对话。';
 });

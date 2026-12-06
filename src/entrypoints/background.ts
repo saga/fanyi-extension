@@ -51,7 +51,7 @@ import { buildChatSystem, chatStream, type ChatMessage } from './service/chat';
 import { validateChatApiSettings } from './service/chatApi';
 import { openSidePanel } from './utils/sidePanel';
 import { parseHtmlViaOffscreen, getPageHtmlViaScripting } from './utils/offscreen';
-import { getPageHtmlViaDebugger } from './utils/debuggerPageReader';
+import { readPageHtmlWithDebuggerDetailed } from './utils/debuggerPageReader';
 import { createNetworkCaptureController } from './utils/networkCapture';
 import { buildAgentToolInstructions, parseAgentToolRequest } from './utils/agentToolProtocol';
 import { isSidepanelPortUrl } from './utils/agentPortGuard';
@@ -110,11 +110,12 @@ export default defineBackground({
       return !!url && url.includes(CHAT_PAGE);
     }
 
-    // 只有可注入 content script 的页面才作为对话来源：http(s) 与本地 file://
-    // （file:// 需用户在 chrome://extensions 开启"允许访问文件网址"）。
-    // chrome://、about:、PDF 查看器、扩展自身页面等都无法接收消息。
-    function isWebUrl(url?: string): boolean {
-      return !!url && /^(https?|file):\/\//i.test(url);
+    // 对话来源不局限于可注入 content script 的页面：CDP 还能读取
+    // chrome:// / about: / 扩展页的 DOM。这里只排除明显不是网页内容的协议。
+    function isInspectableTabUrl(url?: string): boolean {
+      if (!url) return false;
+      return /^(https?|file|chrome|chrome-extension|moz-extension):\/\//i.test(url)
+        || /^about:/i.test(url);
     }
 
     let lastContentTabId: number | null = null;
@@ -143,7 +144,7 @@ export default defineBackground({
         if (!Number.isInteger(sourceTabId) || sourceTabId < 0) return null;
         try {
           const t = await browser.tabs.get(sourceTabId);
-          return t && isWebUrl(t.url) ? sourceTabId : null;
+          return t && isInspectableTabUrl(t.url) ? sourceTabId : null;
         } catch {
           return null;
         }
@@ -151,7 +152,7 @@ export default defineBackground({
       if (lastContentTabId != null) {
         try {
           const t = await browser.tabs.get(lastContentTabId);
-          if (t && isWebUrl(t.url)) return lastContentTabId;
+          if (t && isInspectableTabUrl(t.url)) return lastContentTabId;
         } catch {
           /* tab 可能已关闭 */
         }
@@ -159,7 +160,7 @@ export default defineBackground({
       // 回退：active tab（桌面可用；Android 上 currentWindow 无效但 active 仍可靠）
       try {
         const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-        const t = tabs.find((x) => x.id != null && isWebUrl(x.url));
+        const t = tabs.find((x) => x.id != null && isInspectableTabUrl(x.url));
         if (t?.id != null) return t.id;
       } catch {
         /* ignore */
@@ -1381,7 +1382,7 @@ export default defineBackground({
           if (t?.url?.startsWith('file://')) {
             hint = '无法读取本机文件：请在扩展管理页（chrome://extensions）开启"允许访问文件网址"后重试';
           } else if (t?.url?.startsWith('chrome://') || t?.url?.startsWith('about:')) {
-            hint = '该页面（浏览器内部页）无法读取，请手动复制正文后粘贴到对话框';
+            hint = '该页面（浏览器内部页）的脚本读取受限，CDP DOM 兜底也未取到正文；请手动复制正文后粘贴到对话框';
           }
         } catch {
           /* tab 可能已关闭 */
@@ -1404,7 +1405,12 @@ export default defineBackground({
         // Scripting 是轻量首选；只有脚本注入失败时才短暂 attach Debugger。
         // Debugger 读取后会立即 detach，不长期占用 DevTools 调试会话。
         const scriptingHtml = await getPageHtmlViaScripting(tabId);
-        const html = scriptingHtml || await getPageHtmlViaDebugger(tabId);
+        const chromeApi = (globalThis as unknown as { chrome?: { debugger?: Parameters<typeof readPageHtmlWithDebuggerDetailed>[0] } }).chrome;
+        const debuggerRead = scriptingHtml ? null : await readPageHtmlWithDebuggerDetailed(chromeApi?.debugger, tabId);
+        const html = scriptingHtml || debuggerRead?.html;
+        if (debuggerRead?.error) {
+          logger.debug('[Background] debugger page read failed:', debuggerRead.error);
+        }
         if (!html) return null;
         const text = (await parseHtmlViaOffscreen(html))
           .replace(/\s+/g, ' ')
