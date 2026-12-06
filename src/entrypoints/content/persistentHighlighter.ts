@@ -5,8 +5,12 @@ import {
   createHighlightRepository,
   createHighlightStorageKey,
   isExtensionContextInvalidated,
+  toHighlightListItem,
+  type HighlightListItem,
   type PersistedHighlightSource,
 } from './highlightStore';
+
+export { type HighlightListItem } from './highlightStore';
 
 const HIGHLIGHT_CLASS = 'fanyi-highlight-wrap';
 const EXCEPT_SELECTORS = [
@@ -23,6 +27,12 @@ export interface PersistentHighlighterController {
   start(): Promise<void>;
   /** Call after a same-document SPA route change. */
   navigate(): Promise<void>;
+  /** List this page's persisted highlights. Works even when storage is unavailable (returns cached items). */
+  list(): Promise<HighlightListItem[]>;
+  /** Remove one highlight from the DOM and persisted storage. */
+  remove(id: string): Promise<void>;
+  /** Scroll the page to one highlight and flash it. */
+  jumpTo(id: string): Promise<boolean>;
   dispose(): void;
 }
 
@@ -97,6 +107,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   // 高亮退化为本页内存态，避免每次操作都抛 "Extension context invalidated." 刷屏。
   let storageUnavailable = false;
   let invalidationNoticeShown = false;
+  // This page's highlight records, mirrored from the active highlighter's events.
+  // Kept at controller scope so list()/remove() can serve the sidepanel manager.
+  const pageRecords = new Map<string, PersistedHighlightSource>();
 
   function stopRestoreRetry(): void {
     restoreObserver?.disconnect();
@@ -123,6 +136,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
 
   function disposeCurrentPage(removeWrappers: boolean): void {
     stopRestoreRetry();
+    pageRecords.clear();
     if (!instance) {
       storageKey = null;
       return;
@@ -213,21 +227,22 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       exceptSelectors: EXCEPT_SELECTORS,
       style: { className: HIGHLIGHT_CLASS },
     });
-    const records = new Map(saved.map((record) => [record.id, record]));
+    pageRecords.clear();
+    for (const record of saved) pageRecords.set(record.id, record);
     const writeQueue = { current: Promise.resolve() };
 
     highlighter.on(Highlighter.event.CREATE, (data: { sources: unknown[]; type: string }) => {
       if (suppressEvents || data.type !== 'from-input' || !Array.isArray(data.sources)) return;
       for (const source of data.sources) {
         const record = sourceToRecord(source);
-        if (record) records.set(record.id, record);
+        if (record) pageRecords.set(record.id, record);
       }
-      if (storageKey) schedulePersist(storageKey, records, writeQueue);
+      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
     });
     highlighter.on(Highlighter.event.REMOVE, (data: { ids: string[] }) => {
       if (suppressEvents || !Array.isArray(data.ids)) return;
-      for (const id of data.ids) records.delete(id);
-      if (storageKey) schedulePersist(storageKey, records, writeQueue);
+      for (const id of data.ids) pageRecords.delete(id);
+      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
     });
 
     instance = highlighter;
@@ -280,6 +295,40 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       return navigate();
     },
     navigate,
+    async list(): Promise<HighlightListItem[]> {
+      // Prefer persisted storage so the sidepanel sees this page's highlights even
+      // before the highlighter finishes its DOM-settle startup. Fall back to the
+      // in-memory mirror when storage is gone (extension reloaded in-place).
+      if (!storageUnavailable && storageKey) {
+        try {
+          const saved = await repository.load(storageKey);
+          const byId = new Map(saved.map((record) => [record.id, record]));
+          for (const [id, record] of pageRecords) if (!byId.has(id)) byId.set(id, record);
+          return Array.from(byId.values()).map((record) =>
+            toHighlightListItem(record, (instance?.getDoms(record.id).length ?? 0) > 0));
+        } catch (error) {
+          if (!handleStorageError(error)) {
+            logger.debug('[Highlighter] 读取高亮列表失败，改用内存记录。', error);
+          }
+        }
+      }
+      return Array.from(pageRecords.values()).map((record) =>
+        toHighlightListItem(record, (instance?.getDoms(record.id).length ?? 0) > 0));
+    },
+    async remove(id: string): Promise<void> {
+      pageRecords.delete(id);
+      // instance.remove() emits REMOVE, whose handler already persists the change.
+      instance?.remove(id);
+    },
+    async jumpTo(id: string): Promise<boolean> {
+      const doms = instance?.getDoms(id) ?? [];
+      const target = doms[0];
+      if (!target) return false;
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.add('fanyi-highlight-focus');
+      window.setTimeout(() => target.classList.remove('fanyi-highlight-focus'), 1500);
+      return true;
+    },
     dispose(): void {
       generation += 1;
       requestedPageUrl = null;

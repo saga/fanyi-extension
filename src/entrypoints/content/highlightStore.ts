@@ -28,6 +28,29 @@ export interface HighlightStorageArea {
 }
 export const HIGHLIGHT_STORAGE_PREFIX = 'fanyi:page-highlights:v1:';
 export const MAX_HIGHLIGHT_PAGE_BYTES = 768 * 1024;
+export const HIGHLIGHT_LIST_TEXT_LIMIT = 160;
+
+/** One page highlight as shown in the sidepanel manager. Text is clipped for display only. */
+export interface HighlightListItem {
+  id: string;
+  text: string;
+  /** Whether the highlight wrapper is currently present in this page's DOM. */
+  inDom: boolean;
+}
+
+/** Clip stored text for sidepanel display; the full text is never sent to the UI. */
+export function toHighlightListItem(
+  record: PersistedHighlightSource,
+  presentInDom: boolean,
+): HighlightListItem {
+  return {
+    id: record.id,
+    text: record.text.length > HIGHLIGHT_LIST_TEXT_LIMIT
+      ? record.text.slice(0, HIGHLIGHT_LIST_TEXT_LIMIT) + '…'
+      : record.text,
+    inDom: presentInDom,
+  };
+}
 
 /**
  * 扩展重载后，页面里的旧 content script 仍存活，但它持有的扩展 API 上下文已被销毁。

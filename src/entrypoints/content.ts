@@ -204,6 +204,16 @@ export default defineContentScript({
             : { success: false };
           return response;
         }
+        // 高亮管理：每个 frame 管理自己的高亮；顶层 frame 响应侧栏请求。
+        case 'listHighlights':
+          if (isEmbeddedFrame) return undefined;
+          return persistentHighlighter.list();
+        case 'removeHighlight':
+          if (isEmbeddedFrame) return undefined;
+          return persistentHighlighter.remove(message.id);
+        case 'jumpToHighlight':
+          if (isEmbeddedFrame) return undefined;
+          return persistentHighlighter.jumpTo(message.id);
       }
     }) as browser.Runtime.OnMessageListener);
 

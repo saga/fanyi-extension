@@ -295,6 +295,25 @@ export type FindPdfSourceResponse =
   | { success: true; url: string; via: string }
   | { success: false };
 
+/** Manage this page's persistent highlights from the sidepanel. */
+export interface ListHighlightsMessage {
+  action: 'listHighlights';
+}
+export interface RemoveHighlightMessage {
+  action: 'removeHighlight';
+  id: string;
+}
+export interface JumpToHighlightMessage {
+  action: 'jumpToHighlight';
+  id: string;
+}
+
+export interface HighlightListItem {
+  id: string;
+  text: string;
+  inDom: boolean;
+}
+
 /** 发往 content script 的所有消息类型。 */
 export type ContentMessage =
   | TranslatePageMessage
@@ -303,7 +322,10 @@ export type ContentMessage =
   | TranslationStreamUpdateMessage
   | ExtractChatContextMessage
   | FindPdfSourceMessage
-  | SaveOriginalMessage;
+  | SaveOriginalMessage
+  | ListHighlightsMessage
+  | RemoveHighlightMessage
+  | JumpToHighlightMessage;
 
 // ============================================================
 // Responses

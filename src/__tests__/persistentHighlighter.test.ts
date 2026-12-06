@@ -6,6 +6,8 @@ import {
   MAX_HIGHLIGHT_PAGE_BYTES,
   normalizeHighlightPageUrl,
   normalizePersistedHighlight,
+  toHighlightListItem,
+  HIGHLIGHT_LIST_TEXT_LIMIT,
   type HighlightStorageArea,
   type PersistedHighlightSource,
 } from '../entrypoints/content/highlightStore';
@@ -47,6 +49,21 @@ describe('extension context invalidation', () => {
     expect(isExtensionContextInvalidated(new Error('Failed to fetch'))).toBe(false);
     expect(isExtensionContextInvalidated(null)).toBe(false);
     expect(isExtensionContextInvalidated({ message: 'Extension context invalidated.' })).toBe(false);
+  });
+});
+
+describe('sidepanel highlight list items', () => {
+  it('keeps short text intact and reports DOM presence', () => {
+    const item = toHighlightListItem(makeHighlight(), true);
+    expect(item).toEqual({ id: 'highlight-1', text: 'A saved passage.', inDom: true });
+  });
+
+  it('clips long text for display without exposing the full passage', () => {
+    const long = '字'.repeat(HIGHLIGHT_LIST_TEXT_LIMIT + 40);
+    const item = toHighlightListItem({ ...makeHighlight(), text: long }, false);
+    expect(item.text).toBe('字'.repeat(HIGHLIGHT_LIST_TEXT_LIMIT) + '…');
+    expect(item.text).toHaveLength(HIGHLIGHT_LIST_TEXT_LIMIT + 1);
+    expect(item.inDom).toBe(false);
   });
 });
 

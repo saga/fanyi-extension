@@ -88,6 +88,12 @@ export function getStyles(isMobile: boolean): string {
       cursor: text;
     }
 
+    /* 侧栏高亮列表点击定位时短暂强调，1.5 秒后由脚本移除。 */
+    .fanyi-highlight-wrap.fanyi-highlight-focus {
+      outline: 2px solid #fa8c16 !important;
+      background: rgba(255, 156, 31, 0.6) !important;
+    }
+
     /*
      * PDF.js viewer 译文覆盖层。
      * PDF.js 把 PDF 渲染为 canvas 位图，.textLayer span 是透明的文字选择层，

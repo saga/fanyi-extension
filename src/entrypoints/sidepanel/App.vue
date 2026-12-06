@@ -12,20 +12,64 @@
       </button>
     </header>
 
-    <!-- 运行设置：默认收起，只保留一行摘要；权限自动申请，不再逐项勾选。 -->
-    <section class="chat-settings">
+    <!-- 次级 tab：设置与页面控制移出对话主区域，避免干扰聊天内容。 -->
+    <nav class="side-tabs" role="tablist" aria-label="侧栏视图">
       <button
-        class="settings-toggle"
         type="button"
-        :aria-expanded="settingsOpen"
-        @click="settingsOpen = !settingsOpen"
-      >
-        <span class="settings-title">运行设置</span>
-        <span class="settings-summary">{{ backendSummary }} · {{ permissionSummary }}</span>
-        <span class="settings-chevron" aria-hidden="true">{{ settingsOpen ? '▴' : '▾' }}</span>
-      </button>
+        role="tab"
+        class="side-tab"
+        :class="{ active: activeTab === 'chat' }"
+        :aria-selected="activeTab === 'chat'"
+        @click="activeTab = 'chat'"
+      >对话</button>
+      <button
+        type="button"
+        role="tab"
+        class="side-tab"
+        :class="{ active: activeTab === 'highlights' }"
+        :aria-selected="activeTab === 'highlights'"
+        @click="openHighlightsTab"
+      >高亮</button>
+      <button
+        type="button"
+        role="tab"
+        class="side-tab"
+        :class="{ active: activeTab === 'settings' }"
+        :aria-selected="activeTab === 'settings'"
+        @click="activeTab = 'settings'"
+      >设置<span v-if="hasConfigAlerts" class="tab-dot" aria-label="有配置提示"></span></button>
+    </nav>
 
-      <div v-if="settingsOpen" class="chat-controls">
+    <section v-if="activeTab === 'highlights'" class="tab-pane highlights-pane">
+      <div class="highlights-head">
+        <div class="highlights-title">本页高亮</div>
+        <button class="highlights-refresh" type="button" :disabled="highlightsLoading" @click="loadHighlights">
+          {{ highlightsLoading ? '读取中…' : '刷新' }}
+        </button>
+      </div>
+      <p class="highlights-tip">在页面上选中文字即可高亮；这里管理本页已保存的高亮。</p>
+      <div v-if="highlightError" class="banner config-warning" role="alert">{{ highlightError }}</div>
+      <div v-else-if="highlightsLoading" class="highlights-empty">正在读取本页高亮…</div>
+      <div v-else-if="highlightItems.length === 0" class="highlights-empty">本页还没有高亮。选中页面上的文字即可添加。</div>
+      <ul v-else class="highlight-list">
+        <li v-for="(item, index) in highlightItems" :key="item.id" class="highlight-item" :class="{ 'not-in-dom': !item.inDom }">
+          <button class="highlight-jump" type="button" :disabled="highlightBusyId === item.id" @click="jumpToHighlight(item.id)" :title="item.inDom ? '跳转到页面位置' : '该高亮暂未在页面中找到'">
+            <span class="highlight-index">{{ index + 1 }}</span>
+            <span class="highlight-text">{{ item.text }}</span>
+          </button>
+          <button class="highlight-remove" type="button" :disabled="highlightBusyId === item.id" @click="removeHighlight(item.id)" title="删除这条高亮">删除</button>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="activeTab === 'settings'" class="tab-pane settings-pane">
+      <div v-if="chatConfigIssues.length || chatOptionsError" class="banner config-warning" role="alert">
+        {{ chatConfigIssues.length ? '配置提示：' + chatConfigIssues.join('；') : chatOptionsError }}
+      </div>
+
+      <section class="settings-block">
+        <h2 class="settings-heading">运行设置 <span>{{ backendSummary }}</span></h2>
+        <div class="chat-controls">
         <label>执行服务
           <select v-model="chatBackend" :disabled="streaming" @change="onBackendChange">
             <option value="translation">沿用网页翻译配置</option>
@@ -209,11 +253,9 @@
         </section>
       </details>
     </section>
+    </section>
 
-    <div v-if="chatConfigIssues.length || chatOptionsError" class="banner config-warning" role="alert">
-      {{ chatConfigIssues.length ? '配置提示：' + chatConfigIssues.join('；') : chatOptionsError }}
-    </div>
-
+    <template v-else>
     <!-- KV Cache 命中率指示（多轮时 system 前缀命中缓存，输入 token 大幅下降） -->
     <div v-if="usageText" class="usage-hint">{{ usageText }}</div>
 
@@ -221,7 +263,7 @@
     <div v-if="status === 'error'" class="banner error">
       {{ errorMsg }}
       <div class="banner-hint">
-        如果当前页面受浏览器保护，可直接粘贴正文继续对话；模型配置问题请展开“运行设置”。
+        如果当前页面受浏览器保护，可直接粘贴正文继续对话；模型配置问题请切换到“设置”标签。
       </div>
     </div>
     <div v-else-if="status === 'loading'" class="banner">正在读取当前页面内容…</div>
@@ -315,6 +357,7 @@
         {{ streaming ? '生成中' : '发送' }}
       </button>
     </footer>
+    </template>
   </div>
 </template>
 
@@ -455,7 +498,14 @@ const translationProvider = ref<Config['provider']>('deepseek');
 const translationApiKey = ref('');
 const translationUseLocalAgent = ref(false);
 const translationLocalProvider = ref<Config['localAgentProvider']>('workbuddy');
-const settingsOpen = ref(false);
+const activeTab = ref<'chat' | 'highlights' | 'settings'>('chat');
+
+// === 本页高亮管理（"高亮" tab）===
+interface HighlightItem { id: string; text: string; inDom: boolean; }
+const highlightItems = ref<HighlightItem[]>([]);
+const highlightsLoading = ref(false);
+const highlightError = ref('');
+const highlightBusyId = ref<string | null>(null);
 const chatThinkingMode = ref<'disabled' | 'adaptive' | 'enabled'>('adaptive');
 const chatEffort = ref<'low' | 'medium' | 'high' | 'xhigh'>('medium');
 const chatSkillIds = ref<string[]>([]);
@@ -533,6 +583,7 @@ const chatConfigIssues = computed(() => {
 });
 const pageControlSummary = computed(() => `${pageControlSourceLabel.value} · ${pagePermissionLabel.value}`);
 const pageToolsSummary = computed(() => `网络 ${networkSnapshot.value.requests.length} 条 · Cookie ${cookieRecords.value.length} 项`);
+const hasConfigAlerts = computed(() => chatConfigIssues.value.length > 0 || !!chatOptionsError.value);
 
 const pagePermissionLabel = computed(() => {
   if (pagePermissionState.value === 'unknown') {
@@ -546,8 +597,6 @@ const pagePermissionLabel = computed(() => {
     missing: '未获得全站访问权限',
   } as const)[pagePermissionState.value];
 });
-const permissionSummary = computed(() => `${pagePermissionLabel.value}${debuggerPermissionState.value === 'granted' && !isFirefox.value ? ' · 页面控制已就绪' : ''}`);
-
 /** 手动输入提示要说明当前实际卡在哪一步，不能对无来源页也宣称已尝试三种读取通道。 */
 const manualContextHint = computed(() => {
   if (pagePermissionState.value === 'missing') {
@@ -1079,6 +1128,69 @@ function getSourceTabId(): number | undefined {
 /** Firefox desktop sidebar is window-scoped and has no sourceTabId URL; use the tab selected by background. */
 function getCurrentSourceTabId(): number | undefined {
   return resolvedSourceTabId.value ?? getSourceTabId();
+}
+
+/** 把高亮管理消息经 background 转发给目标页的 content script。 */
+async function sendHighlightMessage<T>(message: Record<string, unknown>): Promise<T> {
+  const tabId = getCurrentSourceTabId();
+  if (tabId == null) throw new Error('找不到来源页面，无法管理高亮');
+  const resp = (await browser.runtime.sendMessage({
+    action: 'relayToContent',
+    tabId,
+    message,
+  })) as { success: boolean; response?: unknown; error?: string };
+  if (!resp.success) throw new Error(resp.error || '无法连接页面，请刷新后重试');
+  return resp.response as T;
+}
+
+async function loadHighlights(): Promise<void> {
+  const tabId = getCurrentSourceTabId();
+  if (tabId == null) {
+    highlightItems.value = [];
+    highlightError.value = '当前没有可读取的网页。';
+    return;
+  }
+  highlightsLoading.value = true;
+  highlightError.value = '';
+  try {
+    const items = await sendHighlightMessage<HighlightItem[] | null>({ action: 'listHighlights' });
+    highlightItems.value = Array.isArray(items) ? items : [];
+  } catch (error) {
+    highlightItems.value = [];
+    highlightError.value = error instanceof Error ? error.message : '读取高亮失败';
+  } finally {
+    highlightsLoading.value = false;
+  }
+}
+
+async function removeHighlight(id: string): Promise<void> {
+  highlightBusyId.value = id;
+  try {
+    await sendHighlightMessage({ action: 'removeHighlight', id });
+    highlightItems.value = highlightItems.value.filter((item) => item.id !== id);
+  } catch (error) {
+    highlightError.value = error instanceof Error ? error.message : '删除高亮失败';
+  } finally {
+    highlightBusyId.value = null;
+  }
+}
+
+async function jumpToHighlight(id: string): Promise<void> {
+  highlightBusyId.value = id;
+  try {
+    const found = await sendHighlightMessage<boolean>({ action: 'jumpToHighlight', id });
+    if (!found) highlightError.value = '这条高亮已不在当前页面，可能页面内容已变化。';
+  } catch (error) {
+    highlightError.value = error instanceof Error ? error.message : '定位高亮失败';
+  } finally {
+    highlightBusyId.value = null;
+  }
+}
+
+/** 切到高亮 tab 时刷新列表，保证与页面当前状态一致。 */
+function openHighlightsTab(): void {
+  activeTab.value = 'highlights';
+  void loadHighlights();
 }
 
 function reloadContext() {
@@ -1909,33 +2021,189 @@ onUnmounted(() => {
 }
 
 
-.chat-settings {
+/* 次级 tab：设置与页面控制移出对话主区域 */
+.side-tabs {
   flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 0 10px;
   background: #fff;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid #ececec;
 }
-.chat-settings > summary {
-  min-height: 42px;
+.side-tab {
+  position: relative;
   padding: 9px 12px;
-  color: #262626;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #8c8c8c;
+  font: inherit;
   font-size: 13px;
-  font-weight: 600;
   cursor: pointer;
-  list-style: none;
+}
+.side-tab:hover { color: #595959; }
+.side-tab.active {
+  color: #1677ff;
+  border-bottom-color: #1677ff;
+  font-weight: 600;
+}
+.tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: #faad14;
+  vertical-align: top;
+}
+.tab-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: #f7f8fa;
+}
+
+/* === 本页高亮管理 === */
+.highlights-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: #f7f8fa;
+}
+.highlights-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.highlights-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #262626;
+}
+.highlights-refresh {
+  padding: 4px 10px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  color: #595959;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.highlights-refresh:hover { border-color: #1677ff; color: #1677ff; }
+.highlights-refresh:disabled { opacity: 0.6; cursor: default; }
+.highlights-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8c8c8c;
+}
+.highlights-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: #8c8c8c;
+  background: #fff;
+  border-radius: 6px;
+}
+.highlight-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
-.chat-settings > summary::-webkit-details-marker { display: none; }
-.settings-summary {
+.highlight-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #eee;
+  border-radius: 6px;
+}
+.highlight-item.not-in-dom { opacity: 0.65; }
+.highlight-jump {
+  flex: 1 1 auto;
   min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.highlight-jump:disabled { cursor: default; }
+.highlight-index {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
+  text-align: center;
+  border-radius: 9px;
+  background: #fff1d6;
+  color: #ad6800;
+  font-size: 11px;
+}
+.highlight-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #262626;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.highlight-remove {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 4px 8px;
+  border: 1px solid #ffccc7;
+  border-radius: 4px;
+  background: #fff;
+  color: #ff4d4f;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.highlight-remove:hover { background: #fff2f0; }
+.highlight-remove:disabled { opacity: 0.6; cursor: default; }
+.settings-block,
+.page-control-strip {
+  background: #fff;
+  border: 1px solid #ececec;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.settings-heading {
+  margin: 0;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #262626;
+  border-bottom: 1px solid #f0f0f0;
+}
+.settings-heading span {
+  margin-left: 6px;
   color: #8c8c8c;
   font-size: 11px;
   font-weight: 400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .chat-controls {
   display: flex;
@@ -1954,7 +2222,8 @@ onUnmounted(() => {
   font-size: 12px;
   flex: 1 1 170px;
 }
-.chat-controls .wide-field { flex-basis: 100%; }
+.chat-controls .wide-field,
+.chat-controls .chat-wide { flex-basis: 100%; }
 .chat-controls select,
 .chat-controls input {
   width: 100%;
@@ -1974,18 +2243,24 @@ onUnmounted(() => {
   outline: 2px solid rgb(22 119 255 / 12%);
 }
 .chat-controls select[multiple] { height: 76px; }
-.chat-config-warning {
-  flex-basis: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 9px 11px;
-  color: #ad6800;
-  background: #fffbe6;
-  border: 1px solid #ffe58f;
-  border-radius: 6px;
+.advanced-settings {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fafafa;
+}
+.advanced-settings > summary {
+  cursor: pointer;
+  color: #595959;
   font-size: 12px;
-  line-height: 1.5;
+  font-weight: 600;
+}
+.advanced-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding-top: 10px;
 }
 .chat-options-error {
   flex-basis: 100%;
@@ -1993,33 +2268,84 @@ onUnmounted(() => {
   font-size: 12px;
   line-height: 1.5;
 }
-.permission-status {
-  flex-basis: 100%;
+@media (max-width: 640px) {
+  .chat-controls label { flex-basis: 100%; }
+}
+
+/* 页面控制卡片：自动运行，只有一个暂停开关 */
+.page-control-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 5px;
+}
+.page-control-copy {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 6px;
+}
+.page-control-copy strong { font-size: 13px; }
+.page-control-copy span {
+  color: #8c8c8c;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-control-toggle {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid #d9d9d9;
+  border-radius: 999px;
+  background: #fff;
+  color: #1677ff;
+  font-size: 11px;
+  cursor: pointer;
+}
+.page-control-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0 12px 8px;
   color: #8c8c8c;
   font-size: 11px;
 }
-.permission-status button {
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid #91caff;
-  border-radius: 6px;
-  background: #e6f4ff;
-  color: #0958d9;
+.page-tools { border-top: 1px solid #f0f0f0; }
+.page-tools > summary {
+  padding: 8px 12px;
+  cursor: pointer;
+  color: #595959;
   font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
 }
-@media (max-width: 640px) {
-  .chat-settings:not([open]) { flex-shrink: 0; }
-  .chat-settings[open] .chat-controls {
-    max-height: min(48dvh, 360px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .chat-controls label { flex-basis: 100%; }
+.page-tools > summary span { color: #999; font-weight: 400; }
+.page-control-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
 }
+.page-control-section-head > strong { font-size: 12px; }
+.page-control-section-head > button,
+.page-control-section > button {
+  padding: 5px 9px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  background: #fff;
+  color: #262626;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.page-control-section-head > button:disabled,
+.page-control-section > button:disabled { opacity: .5; cursor: default; }
+
 
 .field-hint {
   margin: -2px 0 6px;
@@ -2039,6 +2365,10 @@ onUnmounted(() => {
 .banner.config-warning {
   background: #fffbe6;
   color: #ad6800;
+}
+.settings-pane > .banner {
+  border: 1px solid #ffe58f;
+  border-radius: 8px;
 }
 .banner.config-error {
   background: #fff2f0;
