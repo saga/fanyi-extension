@@ -100,6 +100,34 @@ export function isSelectionRangeUsable(
 }
 
 /**
+ * 判断选区是否完全落在某个已有高亮包装节点内。
+ *
+ * web-highlighter 对「部分重叠已有 wrapper」的选区会抛 replaceChild 错误，
+ * 而高亮后我们会保留选区；用户再次划选同一段文字时必须跳过，否则会触发库内部崩溃。
+ */
+export function isSelectionInsideHighlight(
+  range: Range | null | undefined,
+  highlightSelector: string,
+  root: Node,
+): boolean {
+  if (!range || range.collapsed) return false;
+  const start = range.startContainer;
+  const end = range.endContainer;
+  const startEl = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
+  const endEl = end.nodeType === Node.ELEMENT_NODE ? (end as Element) : end.parentElement;
+  if (!startEl || !endEl) return false;
+  const startWrap = startEl.closest(highlightSelector);
+  const endWrap = endEl.closest(highlightSelector);
+  if (!startWrap || startWrap !== endWrap) return false;
+  if (!root.contains(startWrap)) return false;
+  // 选区必须完全被这一个 wrapper 覆盖，不能跨出其边界。
+  const wrapperRange = document.createRange();
+  wrapperRange.selectNodeContents(startWrap);
+  return wrapperRange.compareBoundaryPoints(Range.START_TO_START, range) <= 0
+    && wrapperRange.compareBoundaryPoints(Range.END_TO_END, range) >= 0;
+}
+
+/**
  * 键盘/触摸选区结束后判断是否为「刚由本模块创建的高亮」引发的重复事件。
  * 用选区签名 + 时间窗去重，避免一次划词生成多条高亮。
  */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isDuplicateSelection,
   isKeyboardSelectionKey,
+  isSelectionInsideHighlight,
   isSelectionRangeUsable,
   normalizeSelectionText,
   selectionSignature,
@@ -72,6 +73,21 @@ describe('web selection capture', () => {
     range.setStart(other.firstChild!.firstChild!, 0);
     range.setEnd(other.firstChild!.firstChild!, 4);
     expect(validateSelection(makeSelection(range, 'outside'), document, exceptSelectors)).toBeNull();
+  });
+
+  it('detects a selection fully inside an existing highlight wrapper', () => {
+    document.body.innerHTML = '<p>aa <span class="hl">bb bb</span> cc</p>';
+    const span = document.querySelector('.hl')!;
+    const text = span.firstChild!;
+    const inside = document.createRange();
+    inside.setStart(text, 0);
+    inside.setEnd(text, 5);
+    expect(isSelectionInsideHighlight(inside, '.hl', document)).toBe(true);
+
+    const outside = document.createRange();
+    outside.setStart(span.parentNode!.firstChild!, 0);
+    outside.setEnd(text, 2);
+    expect(isSelectionInsideHighlight(outside, '.hl', document)).toBe(false);
   });
 
   it('treats Shift+direction keys as selection extension, not completion', () => {

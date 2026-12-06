@@ -11,7 +11,7 @@ import {
 } from './highlightStore';
 import {
   isDuplicateSelection,
-  isKeyboardSelectionKey,
+  isSelectionInsideHighlight,
   isSelectionRangeUsable,
   normalizeSelectionText,
   selectionSignature,
@@ -33,6 +33,8 @@ const RESTORE_RETRY_LIMIT = 8;
 const RESTORE_RETRY_WINDOW_MS = 15_000;
 // 右键菜单打开时部分浏览器会折叠选区；缓存保留一小段时间供菜单消息取用。
 const SELECTION_CACHE_TTL_MS = 60_000;
+// 同一次划词的 pointerup/mouseup 接连触发，成功高亮后冷却期内不再提交。
+const COMMIT_COOLDOWN_MS = 500;
 
 export interface PersistentHighlighterController {
   start(): Promise<void>;
@@ -232,15 +234,14 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
    * 自己接管选区：捕获阶段读取 Selection，避开站点在冒泡阶段 stopPropagation()。
    * 自动提交只在「高亮模式」开启时发生；关闭时仍缓存最近一次有效选区，供右键菜单显式高亮。
    * 刻意不调用 highlighter.run()——它绑定的是冒泡 mouseup，正是失效的根源。
-   * 键盘选区要等 Shift 松开或选区静默后才提交；中途提交会清空选区，把选词截断。
+   * 提交只在 pointerup / 松开 Shift / Ctrl+A 这些「选区已确定」的时刻发生。
    */
   function installSelectionCapture(highlighter: Highlighter): () => void {
-    let pointerActive = false;
-    let keyboardSelecting = false;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let lastSelection: { signature: string; at: number } | null = null;
-    // 高亮后保留选区，包装节点会改变 Range 偏移，因此按文本而不是偏移阻止重复提交。
-    let lastCommittedText: string | null = null;
+    // pointerup 与 mouseup 会在同一次划词中接连触发；高亮成功后设冷却时间，
+    // 避免第二个事件对刚重建的选区再提交一次（签名会因包装节点改变而失效）。
+    let committedAt = 0;
     // 右键"高亮"时选区可能已被折叠；缓存 Range 让菜单仍能命中刚才选中的文字。
     let cachedRange: Range | null = null;
     let cachedText = '';
@@ -253,11 +254,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     const remember = () => {
       const valid = validateSelection(currentSelection(), document, EXCEPT_SELECTORS);
       // 选区被右键/失焦折叠时不清除缓存：菜单消息随后还要用它。
-      // 但折叠意味着一次新的选择过程，允许再次提交相同文本。
-      if (!valid) {
-        lastCommittedText = null;
-        return;
-      }
+      if (!valid) return;
       cachedRange = valid.range.cloneRange();
       cachedText = valid.text;
       cachedAt = Date.now();
@@ -277,28 +274,62 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       selection.addRange(restored);
     };
 
+    const safeCloneRange = (range: Range): Range | null => {
+      try {
+        return range.cloneRange();
+      } catch {
+        return null;
+      }
+    };
+
+    /** 高亮失败时把用户原选区还回去，避免「点了高亮反而选不中了」。 */
+    const restoreClonedSelection = (snapshot: Range | null) => {
+      if (!snapshot) return;
+      try {
+        if (!document.contains(snapshot.startContainer) || !document.contains(snapshot.endContainer)) return;
+        const selection = currentSelection();
+        if (!selection) return;
+        selection.removeAllRanges();
+        selection.addRange(snapshot);
+      } catch {
+        // 节点已被库拆分且无法恢复时放弃，不让它影响后续选择。
+      }
+    };
+
     const applyRange = (range: Range, text: string, dedupe: boolean): boolean => {
       if (instance !== highlighter) return false;
+      // 选区已完全落在某条高亮内时跳过：库对部分重叠已有 wrapper 的选区会抛错，
+      // 且重复高亮同一段文字没有意义。选区仍然保留给用户复制。
+      if (isSelectionInsideHighlight(range, `.${HIGHLIGHT_CLASS}`, document)) return false;
       const signature = selectionSignature(text, range);
-      const committedText = normalizeSelectionText(text);
       const now = Date.now();
-      if (dedupe && (committedText === lastCommittedText
+      if (dedupe && (now - committedAt < COMMIT_COOLDOWN_MS
         || isDuplicateSelection(signature, lastSelection, now))) return false;
       if (dedupe) lastSelection = { signature, at: now };
+      // 保留一份 Range 快照：库包装/拆分文本节点时会清空原生选区，
+      // 无论成功或失败都要把选区还给用户，选择功能不能因高亮而丢失。
+      const snapshot = safeCloneRange(range);
       try {
         // keep 而不是 clear：库在包装文本时会清掉原生选区，随后由我们按包装节点重建。
         const source = highlighter.fromRange(range, { selection: 'keep' });
         if (!source) {
           if (dedupe) lastSelection = null;
           logger.debug('[Highlighter] 选区未能转换为高亮。');
+          restoreClonedSelection(snapshot);
           return false;
         }
-        lastCommittedText = committedText;
-        restoreSelection(highlighter.getDoms(source.id));
+        const doms = highlighter.getDoms(source.id);
+        if (doms.length === 0) {
+          restoreClonedSelection(snapshot);
+          return false;
+        }
+        restoreSelection(doms);
+        committedAt = Date.now();
         return true;
       } catch (error) {
         if (dedupe) lastSelection = null;
         logger.debug('[Highlighter] 选区未能转换为高亮:', error);
+        restoreClonedSelection(snapshot);
         return false;
       }
     };
@@ -335,31 +366,23 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       settleTimer = setTimeout(commit, 180);
     };
     const onPointerDown = () => {
-      pointerActive = true;
-      keyboardSelecting = false;
       cancelPending();
     };
     const onPointerEnd = () => {
-      pointerActive = false;
       remember();
       queueMicrotask(commit);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.shiftKey && isKeyboardSelectionKey(event.key)) keyboardSelecting = true;
-    };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === 'Shift') {
-        keyboardSelecting = false;
-      } else if (!shouldCommitOnKeyUp(event)) {
-        return;
-      }
+      if (!shouldCommitOnKeyUp(event)) return;
       remember();
       scheduleCommit();
     };
+    // selectionchange 只用于缓存选区（右键菜单要读）。
+    // 提交必须由 pointerup / keyup 这类「选区已确定」的事件触发：
+    // restoreSelection() 重建选区本身会触发 selectionchange，
+    // 如果这里也提交，就会形成「高亮→恢复选区→再高亮」的循环。
     const onSelectionChange = () => {
       remember();
-      if (!autoHighlightEnabled || pointerActive || keyboardSelecting) return;
-      scheduleCommit();
     };
 
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -367,7 +390,6 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     document.addEventListener('pointercancel', onPointerEnd, true);
     document.addEventListener('mouseup', onPointerEnd, true);
     document.addEventListener('touchend', onPointerEnd, true);
-    document.addEventListener('keydown', onKeyDown as EventListener, true);
     document.addEventListener('keyup', onKeyUp as EventListener, true);
     document.addEventListener('selectionchange', onSelectionChange, true);
     return () => {
@@ -376,7 +398,6 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       document.removeEventListener('pointercancel', onPointerEnd, true);
       document.removeEventListener('mouseup', onPointerEnd, true);
       document.removeEventListener('touchend', onPointerEnd, true);
-      document.removeEventListener('keydown', onKeyDown as EventListener, true);
       document.removeEventListener('keyup', onKeyUp as EventListener, true);
       document.removeEventListener('selectionchange', onSelectionChange, true);
       cancelPending();

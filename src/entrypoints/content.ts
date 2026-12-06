@@ -87,9 +87,21 @@ export default defineContentScript({
     // 右键菜单的显式高亮不受开关影响。数据只写入扩展本地 storage，按页面 URL 隔离。
     const persistentHighlighter = createPersistentHighlighter();
     void persistentHighlighter.start();
+    const syncHighlightMode = (enabled: boolean | undefined) => {
+      persistentHighlighter.setEnabled(enabled === true);
+    };
     void getConfig()
-      .then((config) => persistentHighlighter.setEnabled(config.highlightModeEnabled === true))
+      .then((config) => syncHighlightMode(config.highlightModeEnabled))
       .catch(() => undefined);
+    // background 的 tabs.sendMessage 在 service worker 休眠/页面刚注入时会丢失。
+    // 直接监听 storage 变化，保证 popup 与右键菜单的开关都能同步到本页。
+    browser.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      const configChange = changes.config ?? changes['local:config'];
+      if (!configChange?.newValue || typeof configChange.newValue !== 'object') return;
+      const enabled = (configChange.newValue as { highlightModeEnabled?: unknown }).highlightModeEnabled;
+      if (typeof enabled === 'boolean') syncHighlightMode(enabled);
+    });
 
     // === 移动端入口 ===
     // 悬浮按钮是稳定入口（单击翻译/恢复，长按配置）；三击手势是快捷方式。
