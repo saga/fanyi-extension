@@ -229,7 +229,30 @@ export type BackgroundMessage =
   | ProxyServerFetchMessage
   | OpenPdfReaderMessage
   | FetchPdfBinaryMessage
-  | TranslateEmbeddedFramesMessage;
+  | TranslateEmbeddedFramesMessage
+  | SetHighlightModeMessage
+  | GetHighlightModeMessage;
+
+/** Popup/右键菜单切换高亮模式；background 持久化并广播给所有标签页。 */
+export interface SetHighlightModeMessage {
+  action: 'setHighlightMode';
+  enabled: boolean;
+}
+
+/** Content script 启动时读取当前高亮模式。 */
+export interface GetHighlightModeMessage {
+  action: 'getHighlightMode';
+}
+
+export interface GetHighlightModeResponse {
+  success: true;
+  enabled: boolean;
+}
+
+export interface SetHighlightModeResponse {
+  success: true;
+  enabled: boolean;
+}
 
 // ============================================================
 // Content-script-bound messages (background → content script)
@@ -325,7 +348,20 @@ export type ContentMessage =
   | SaveOriginalMessage
   | ListHighlightsMessage
   | RemoveHighlightMessage
-  | JumpToHighlightMessage;
+  | JumpToHighlightMessage
+  | HighlightSelectionMessage
+  | HighlightModeChangedMessage;
+
+/** 右键选区"高亮"：text 是浏览器传来的 selectionText，用于校验缓存的 Range。 */
+export interface HighlightSelectionMessage {
+  action: 'highlightSelection';
+  text?: string;
+}
+
+export interface HighlightModeChangedMessage {
+  action: 'highlightModeChanged';
+  enabled: boolean;
+}
 
 // ============================================================
 // Responses
@@ -470,7 +506,9 @@ export type BackgroundResponse =
   | ProxyServerFetchResponse
   | OpenPdfReaderResponse
   | FetchPdfBinaryResponse
-  | TranslateEmbeddedFramesResponse;
+  | TranslateEmbeddedFramesResponse
+  | GetHighlightModeResponse
+  | SetHighlightModeResponse;
 
 // ============================================================
 // Listener 签名（替换 onMessage.addListener 的 `any` 入参）

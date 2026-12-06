@@ -358,6 +358,7 @@ const config = ref<Config>({
   translationMode: 'technical',
   webEnhancedQuality: false,
   mobileFloatingButtonEnabled: true,
+  highlightModeEnabled: false,
   shortcuts: {
     translatePage: 'Alt+T',
     translateSelection: 'Alt+S',

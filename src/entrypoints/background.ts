@@ -1,6 +1,6 @@
 import browser from 'webextension-polyfill';
 import { DeepSeekTranslationService, type PromptStyle, type TranslationMode } from './service/deepseek';
-import { getConfig } from './utils/config';
+import { getConfig, setConfig } from './utils/config';
 import { resolveTranslationChatRoute } from './utils/chatRouting';
 import {
   getCachedTranslation,
@@ -41,6 +41,8 @@ import type {
   FetchPdfBinaryMessage,
   FetchPdfBinaryResponse,
   TranslateEmbeddedFramesResponse,
+  GetHighlightModeResponse,
+  SetHighlightModeResponse,
   PageContext,
 } from '../types/messages';
 import { isPdfDownloadUrl, isPdfUrl } from './utils/pdfSource';
@@ -282,44 +284,52 @@ export default defineBackground({
         : config.provider;
     }
 
-    browser.runtime.onInstalled.addListener(() => {
-      logger.debug('Extension installed');
+    /**
+     * 每次 background 启动都幂等重建菜单：onInstalled 不会在每次重载扩展时触发，
+     * 新增的"高亮"菜单必须可靠出现。
+     */
+    async function registerContextMenus(): Promise<void> {
+      if (!isContextMenuSupported) return;
+      try {
+        await browser.contextMenus.removeAll();
+        const add = (id: string, title: string, contexts: string[]) => {
+          browser.contextMenus.create({ id, title, contexts } as any);
+        };
+        add('translate-page', '翻译此页面', ['page']);
+        add('restore-original', '恢复原文', ['page']);
+        add('toggle-translation', '切换译文显示', ['page']);
+        add('chat-page', '用本页内容对话', ['page']);
+        add('save-original', '保存原文', ['page']);
+        add('highlight-selection', '高亮选中文字', ['selection']);
+        add('toggle-highlight-mode', '开启高亮模式', ['page']);
+      } catch (error) {
+        logger.warn('Context menu creation failed:', error);
+      }
+    }
+    void registerContextMenus();
 
+    /** 持久化高亮模式，并把开关广播给所有标签页的 content script。 */
+    async function setHighlightMode(enabled: boolean): Promise<void> {
+      await setConfig({ highlightModeEnabled: enabled });
+      const tabs = await browser.tabs.query({});
+      for (const tab of tabs) {
+        if (tab.id == null) continue;
+        browser.tabs.sendMessage(tab.id, { action: 'highlightModeChanged', enabled }).catch(() => {});
+      }
       if (isContextMenuSupported) {
         try {
-          browser.contextMenus.create({
-            id: 'translate-page',
-            title: '翻译此页面',
-            contexts: ['page'],
+          await browser.contextMenus.update('toggle-highlight-mode', {
+            title: enabled ? '关闭高亮模式' : '开启高亮模式',
           });
-
-          browser.contextMenus.create({
-            id: 'restore-original',
-            title: '恢复原文',
-            contexts: ['page'],
-          });
-
-          browser.contextMenus.create({
-            id: 'toggle-translation',
-            title: '切换译文显示',
-            contexts: ['page'],
-          });
-
-          browser.contextMenus.create({
-            id: 'chat-page',
-            title: '用本页内容对话',
-            contexts: ['page'],
-          });
-
-          browser.contextMenus.create({
-            id: 'save-original',
-            title: '保存原文',
-            contexts: ['page'],
-          });
-        } catch (error) {
-          logger.warn('Context menu creation failed:', error);
+        } catch {
+          /* menu may not be registered yet */
         }
       }
+    }
+
+    browser.runtime.onInstalled.addListener(() => {
+      logger.debug('Extension installed');
+      void registerContextMenus();
 
       registerCommands();
 
@@ -402,6 +412,17 @@ export default defineBackground({
             case 'save-original':
               browser.tabs.sendMessage(tab.id, { action: 'saveOriginal' }).catch(() => {});
               break;
+            case 'highlight-selection':
+              browser.tabs.sendMessage(tab.id, {
+                action: 'highlightSelection',
+                text: info.selectionText || '',
+              }).catch(() => {});
+              break;
+            case 'toggle-highlight-mode': {
+              const config = await getConfig();
+              await setHighlightMode(!config.highlightModeEnabled);
+              break;
+            }
           }
         });
       } catch (error) {
@@ -490,6 +511,12 @@ export default defineBackground({
             );
           } else if (message.action === 'fetchPdfBinary') {
             await handleFetchPdfBinary(message, sendResponse as (r: FetchPdfBinaryResponse) => void);
+          } else if (message.action === 'getHighlightMode') {
+            const config = await getConfig();
+            sendResponse({ success: true, enabled: config.highlightModeEnabled === true } satisfies GetHighlightModeResponse);
+          } else if (message.action === 'setHighlightMode') {
+            await setHighlightMode(message.enabled === true);
+            sendResponse({ success: true, enabled: message.enabled === true } satisfies SetHighlightModeResponse);
           } else {
             // Unknown action, don't keep port open
             sendResponse({ success: false, error: 'Unknown action' });

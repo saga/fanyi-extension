@@ -12,6 +12,8 @@ import {
 import {
   isDuplicateSelection,
   isKeyboardSelectionKey,
+  isSelectionRangeUsable,
+  normalizeSelectionText,
   selectionSignature,
   shouldCommitOnKeyUp,
   validateSelection,
@@ -29,6 +31,8 @@ const DOM_QUIET_MS = 250;
 const DOM_SETTLE_MAX_MS = 1_800;
 const RESTORE_RETRY_LIMIT = 8;
 const RESTORE_RETRY_WINDOW_MS = 15_000;
+// 右键菜单打开时部分浏览器会折叠选区；缓存保留一小段时间供菜单消息取用。
+const SELECTION_CACHE_TTL_MS = 60_000;
 
 export interface PersistentHighlighterController {
   start(): Promise<void>;
@@ -40,6 +44,10 @@ export interface PersistentHighlighterController {
   remove(id: string): Promise<void>;
   /** Scroll the page to one highlight and flash it. */
   jumpTo(id: string): Promise<boolean>;
+  /** Auto-highlight when a selection ends; explicit right-click highlight stays available either way. */
+  setEnabled(enabled: boolean): void;
+  /** Highlight the current (or last cached) selection; used by the right-click menu. */
+  highlightSelection(expectedText?: string): Promise<boolean>;
   dispose(): void;
 }
 
@@ -103,6 +111,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   let instance: Highlighter | null = null;
   let storageKey: string | null = null;
   let detachSelectionCapture: (() => void) | null = null;
+  let highlightFromSelection: ((expectedText?: string) => boolean) | null = null;
+  let cancelPendingSelectionCommit: (() => void) | null = null;
+  let autoHighlightEnabled = false;
   let restoreObserver: MutationObserver | null = null;
   let restoreTimer: ReturnType<typeof setTimeout> | undefined;
   let restoreDeadline: ReturnType<typeof setTimeout> | undefined;
@@ -146,6 +157,8 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     stopRestoreRetry();
     detachSelectionCapture?.();
     detachSelectionCapture = null;
+    highlightFromSelection = null;
+    cancelPendingSelectionCommit = null;
     pageRecords.clear();
     if (!instance) {
       storageKey = null;
@@ -216,8 +229,8 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   }
 
   /**
-   * 自己接管选区触发：捕获阶段的 pointerup/keyup/selectionchange 读取当前选区，
-   * 交给 fromRange 渲染。这样站点在冒泡阶段 stopPropagation() 也拦不住划词。
+   * 自己接管选区：捕获阶段读取 Selection，避开站点在冒泡阶段 stopPropagation()。
+   * 自动提交只在「高亮模式」开启时发生；关闭时仍缓存最近一次有效选区，供右键菜单显式高亮。
    * 刻意不调用 highlighter.run()——它绑定的是冒泡 mouseup，正是失效的根源。
    * 键盘选区要等 Shift 松开或选区静默后才提交；中途提交会清空选区，把选词截断。
    */
@@ -226,35 +239,84 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     let keyboardSelecting = false;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let lastSelection: { signature: string; at: number } | null = null;
+    // 右键"高亮"时选区可能已被折叠；缓存 Range 让菜单仍能命中刚才选中的文字。
+    let cachedRange: Range | null = null;
+    let cachedText = '';
+    let cachedAt = 0;
 
-    const commit = () => {
-      if (instance !== highlighter) return;
-      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
-      const valid = validateSelection(selection, document, EXCEPT_SELECTORS);
+    const currentSelection = () => typeof window.getSelection === 'function'
+      ? window.getSelection()
+      : null;
+
+    const remember = () => {
+      const valid = validateSelection(currentSelection(), document, EXCEPT_SELECTORS);
+      // 选区被右键/失焦折叠时不清除缓存：菜单消息随后还要用它。
       if (!valid) return;
-      const signature = selectionSignature(valid.text, valid.range);
+      cachedRange = valid.range.cloneRange();
+      cachedText = valid.text;
+      cachedAt = Date.now();
+    };
+
+    const applyRange = (range: Range, text: string, dedupe: boolean): boolean => {
+      if (instance !== highlighter) return false;
+      const signature = selectionSignature(text, range);
       const now = Date.now();
-      if (isDuplicateSelection(signature, lastSelection, now)) return;
-      lastSelection = { signature, at: now };
+      if (dedupe && isDuplicateSelection(signature, lastSelection, now)) return false;
+      if (dedupe) lastSelection = { signature, at: now };
       try {
-        highlighter.fromRange(valid.range, { selection: 'clear' });
+        const source = highlighter.fromRange(range, { selection: 'clear' });
+        if (!source) {
+          if (dedupe) lastSelection = null;
+          logger.debug('[Highlighter] 选区未能转换为高亮。');
+          return false;
+        }
+        return true;
       } catch (error) {
-        lastSelection = null;
+        if (dedupe) lastSelection = null;
         logger.debug('[Highlighter] 选区未能转换为高亮:', error);
+        return false;
       }
     };
 
-    const scheduleCommit = () => {
+    const commit = () => {
+      if (!autoHighlightEnabled) return;
+      const valid = validateSelection(currentSelection(), document, EXCEPT_SELECTORS);
+      if (!valid) return;
+      applyRange(valid.range, valid.text, true);
+    };
+
+    highlightFromSelection = (expectedText?: string): boolean => {
+      const valid = validateSelection(currentSelection(), document, EXCEPT_SELECTORS);
+      if (valid && isSelectionRangeUsable(valid.range, document, expectedText)) {
+        return applyRange(valid.range, valid.text, false);
+      }
+      // 只有右键带回了 selectionText 才用缓存；避免无选区右键时误标上次选中的文字。
+      const wanted = normalizeSelectionText(expectedText || '');
+      if (wanted && Date.now() - cachedAt < SELECTION_CACHE_TTL_MS
+        && isSelectionRangeUsable(cachedRange, document, wanted)) {
+        return applyRange(cachedRange, normalizeSelectionText(cachedText), false);
+      }
+      return false;
+    };
+
+    const cancelPending = () => {
       if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = undefined;
+    };
+    cancelPendingSelectionCommit = cancelPending;
+
+    const scheduleCommit = () => {
+      cancelPending();
       settleTimer = setTimeout(commit, 180);
     };
     const onPointerDown = () => {
       pointerActive = true;
       keyboardSelecting = false;
-      if (settleTimer) clearTimeout(settleTimer);
+      cancelPending();
     };
     const onPointerEnd = () => {
       pointerActive = false;
+      remember();
       queueMicrotask(commit);
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -266,10 +328,12 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       } else if (!shouldCommitOnKeyUp(event)) {
         return;
       }
+      remember();
       scheduleCommit();
     };
     const onSelectionChange = () => {
-      if (pointerActive || keyboardSelecting) return;
+      remember();
+      if (!autoHighlightEnabled || pointerActive || keyboardSelecting) return;
       scheduleCommit();
     };
 
@@ -290,7 +354,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       document.removeEventListener('keydown', onKeyDown as EventListener, true);
       document.removeEventListener('keyup', onKeyUp as EventListener, true);
       document.removeEventListener('selectionchange', onSelectionChange, true);
-      if (settleTimer) clearTimeout(settleTimer);
+      cancelPending();
+      highlightFromSelection = null;
+      cancelPendingSelectionCommit = null;
     };
   }
 
@@ -420,6 +486,13 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
       target.classList.add('fanyi-highlight-focus');
       window.setTimeout(() => target.classList.remove('fanyi-highlight-focus'), 1500);
       return true;
+    },
+    setEnabled(enabled: boolean): void {
+      autoHighlightEnabled = enabled;
+      if (!enabled) cancelPendingSelectionCommit?.();
+    },
+    async highlightSelection(expectedText?: string): Promise<boolean> {
+      return highlightFromSelection?.(expectedText) ?? false;
     },
     dispose(): void {
       generation += 1;

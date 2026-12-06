@@ -78,6 +78,27 @@ export function validateSelection(
   return { range, text };
 }
 
+/** 右键菜单传来的选区文本可能带换行；比较时统一折成单个空格。 */
+export function normalizeSelectionText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 右键"高亮"时选区可能已被浏览器折叠，改用此前缓存的 Range。
+ * 校验它仍然落在当前文档里，并且文本与右键时的 selectionText 一致，避免高亮错位置。
+ */
+export function isSelectionRangeUsable(
+  range: Range | null | undefined,
+  root: Node,
+  expectedText?: string,
+): range is Range {
+  if (!range || range.collapsed) return false;
+  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return false;
+  const wanted = normalizeSelectionText(expectedText || '');
+  if (wanted && normalizeSelectionText(range.toString()) !== wanted) return false;
+  return true;
+}
+
 /**
  * 键盘/触摸选区结束后判断是否为「刚由本模块创建的高亮」引发的重复事件。
  * 用选区签名 + 时间窗去重，避免一次划词生成多条高亮。

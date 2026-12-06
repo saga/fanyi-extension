@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   isDuplicateSelection,
   isKeyboardSelectionKey,
+  isSelectionRangeUsable,
+  normalizeSelectionText,
   selectionSignature,
   shouldCommitOnKeyUp,
   validateSelection,
@@ -86,6 +88,23 @@ describe('web selection capture', () => {
     expect(shouldCommitOnKeyUp({ key: 'Shift', shiftKey: false })).toBe(true);
     expect(shouldCommitOnKeyUp({ key: 'a', ctrlKey: true })).toBe(true);
     expect(shouldCommitOnKeyUp({ key: 'A', metaKey: true })).toBe(true);
+  });
+
+  it('keeps a cached right-click range only when it still matches the selected text', () => {
+    document.body.innerHTML = '<p>hello wide world</p>';
+    const paragraph = document.querySelector('p')!;
+    const range = selectText(paragraph, 0, 16);
+    expect(isSelectionRangeUsable(range, document, 'hello wide world')).toBe(true);
+    expect(isSelectionRangeUsable(range, document, 'hello\nwide  world')).toBe(true);
+    expect(isSelectionRangeUsable(range, document, 'other text')).toBe(false);
+    expect(normalizeSelectionText(' hello\n wide ')).toBe('hello wide');
+
+    const detached = document.createElement('div');
+    detached.innerHTML = '<span>gone</span>';
+    const stale = document.createRange();
+    stale.setStart(detached.firstChild!.firstChild!, 0);
+    stale.setEnd(detached.firstChild!.firstChild!, 4);
+    expect(isSelectionRangeUsable(stale, document, 'gone')).toBe(false);
   });
 
   it('deduplicates repeated events for the same selection in a short window', () => {

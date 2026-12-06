@@ -25,6 +25,7 @@ const defaultConfig: Config = {
   translationMode: 'technical',
   webEnhancedQuality: false,
   mobileFloatingButtonEnabled: true,
+  highlightModeEnabled: false,
   documentEnglishFontFamily: 'Georgia',
   documentChineseFontFamily: 'Noto Serif CJK SC',
   documentEnglishFontSize: 17,

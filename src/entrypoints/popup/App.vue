@@ -138,6 +138,15 @@
             />
             <span>显示移动端网页悬浮翻译按钮</span>
           </label>
+          <label class="switch-item">
+            <input
+              type="checkbox"
+              v-model="config.highlightModeEnabled"
+              @change="onHighlightModeToggle"
+            />
+            <span>高亮模式：选中文字即标记</span>
+          </label>
+          <span class="hint-text">默认关闭。关闭时仍可选中文字后右键选择“高亮”；标记在侧栏“高亮”tab 管理。</span>
           <label class="switch-item quality-mode-item">
             <input
               type="checkbox"
@@ -284,6 +293,17 @@ async function exportDiagnostics() {
     diagnosticExportMessage.value = '已导出 ' + (parsed.eventCount ?? 0) + ' 条脱敏事件（最近 14 天，最多 1000 条）';
   } catch (error) {
     diagnosticExportMessage.value = '诊断导出失败：' + (error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** 高亮模式由 background 统一持久化并广播给所有标签页。 */
+async function onHighlightModeToggle() {
+  const enabled = config.value.highlightModeEnabled === true;
+  try {
+    await browser.runtime.sendMessage({ action: 'setHighlightMode', enabled });
+  } catch (error) {
+    config.value.highlightModeEnabled = !enabled;
+    console.warn('[Fanyi] 高亮模式切换失败', error);
   }
 }
 

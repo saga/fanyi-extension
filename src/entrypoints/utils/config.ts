@@ -94,6 +94,8 @@ export interface Config {
   floatingBallPosition?: { x: number; y: number };
   /** Show the quick translation button on mobile webpages. */
   mobileFloatingButtonEnabled: boolean;
+  /** Auto-highlight text as soon as a selection ends. Off by default; right-click highlight still works. */
+  highlightModeEnabled: boolean;
   shortcuts: ShortcutConfig;
   /** 是否使用服务端翻译（发送到 /fanyi/page） */
   useServerTranslation: boolean;
@@ -261,6 +263,7 @@ const defaultConfig: Config = {
   translationMode: 'technical',
   webEnhancedQuality: false,
   mobileFloatingButtonEnabled: true,
+  highlightModeEnabled: false,
   shortcuts: {
     translatePage: 'Alt+T',
     translateSelection: 'Alt+S',

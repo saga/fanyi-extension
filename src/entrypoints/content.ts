@@ -83,10 +83,13 @@ export default defineContentScript({
     style.textContent = getStyles(isMobile);
     (document.head || document.documentElement).appendChild(style);
 
-    // 常驻网页高亮与翻译控制器解耦：扩展启用且页面匹配时自动工作。
-    // 高亮数据只写入扩展本地 storage，按页面 URL 隔离。
+    // 常驻网页高亮与翻译控制器解耦。自动高亮默认关闭，但历史高亮仍恢复、侧栏仍可管理；
+    // 右键菜单的显式高亮不受开关影响。数据只写入扩展本地 storage，按页面 URL 隔离。
     const persistentHighlighter = createPersistentHighlighter();
     void persistentHighlighter.start();
+    void getConfig()
+      .then((config) => persistentHighlighter.setEnabled(config.highlightModeEnabled === true))
+      .catch(() => undefined);
 
     // === 移动端入口 ===
     // 悬浮按钮是稳定入口（单击翻译/恢复，长按配置）；三击手势是快捷方式。
@@ -214,6 +217,12 @@ export default defineContentScript({
         case 'jumpToHighlight':
           if (isEmbeddedFrame) return undefined;
           return persistentHighlighter.jumpTo(message.id);
+        case 'highlightSelection':
+          if (isEmbeddedFrame) return undefined;
+          return persistentHighlighter.highlightSelection(message.text || '');
+        case 'highlightModeChanged':
+          persistentHighlighter.setEnabled(message.enabled === true);
+          return undefined;
       }
     }) as browser.Runtime.OnMessageListener);
 
