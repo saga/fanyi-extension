@@ -3,6 +3,8 @@ import {
   createHighlightRepository,
   createHighlightStorageKey,
   isExtensionContextInvalidated,
+  isHighlightStorageChange,
+  HIGHLIGHT_STORAGE_PREFIX,
   MAX_HIGHLIGHT_PAGE_BYTES,
   normalizeHighlightPageUrl,
   normalizePersistedHighlight,
@@ -36,6 +38,14 @@ function createMemoryStorage(): HighlightStorageArea & { values: Map<string, unk
     }),
   };
 }
+
+describe('highlight storage change detection', () => {
+  it('only reacts to highlight keys in local storage', () => {
+    expect(isHighlightStorageChange({ [`${HIGHLIGHT_STORAGE_PREFIX}abc`]: {} }, 'local')).toBe(true);
+    expect(isHighlightStorageChange({ [`${HIGHLIGHT_STORAGE_PREFIX}abc`]: {} }, 'session')).toBe(false);
+    expect(isHighlightStorageChange({ 'local:config': {} }, 'local')).toBe(false);
+  });
+});
 
 describe('extension context invalidation', () => {
   it('recognizes the reload-time storage error from an Error instance or a plain string', () => {

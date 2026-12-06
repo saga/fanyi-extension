@@ -381,6 +381,7 @@ import { CHAT_API_DEFAULTS, validateChatApiSettings } from '@/entrypoints/servic
 import { buildChatModelChoices, defaultTranslationModel, isModelForOtherProvider, translationProviderModelChoices } from '@/entrypoints/utils/chatModelChoices';
 import { isRemoteChatProvider } from '@/entrypoints/utils/chatRouting';
 import { describeRelayFailure } from '@/utils/relayErrors';
+import { isHighlightStorageChange } from '@/entrypoints/content/highlightStore';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -1191,6 +1192,15 @@ async function jumpToHighlight(id: string): Promise<void> {
   }
 }
 
+/** 页面划词创建/删除高亮后立即刷新列表；避免用户停在“高亮”tab 时看不到刚加的标注。 */
+function onHighlightStorageChanged(
+  changes: Record<string, { newValue?: unknown; oldValue?: unknown }>,
+  areaName: string,
+): void {
+  if (!isHighlightStorageChange(changes, areaName)) return;
+  if (activeTab.value === 'highlights') void loadHighlights();
+}
+
 /** 切到高亮 tab 时刷新列表，保证与页面当前状态一致。 */
 function openHighlightsTab(): void {
   activeTab.value = 'highlights';
@@ -1891,6 +1901,7 @@ onMounted(async () => {
   window.visualViewport?.addEventListener('resize', syncVisualViewport);
   window.visualViewport?.addEventListener('scroll', syncVisualViewport);
   window.addEventListener('resize', syncVisualViewport);
+  browser.storage.onChanged.addListener(onHighlightStorageChanged);
   // 模型目录不可用不应阻塞正文加载和基础对话。
   void loadChatOptions().catch((error) => { chatOptionsError.value = error instanceof Error ? error.message : String(error); });
   void refreshPermissionStatus();
@@ -1908,6 +1919,7 @@ onUnmounted(() => {
   window.visualViewport?.removeEventListener('resize', syncVisualViewport);
   window.visualViewport?.removeEventListener('scroll', syncVisualViewport);
   window.removeEventListener('resize', syncVisualViewport);
+  browser.storage.onChanged.removeListener(onHighlightStorageChanged);
   document.documentElement.style.removeProperty('--chat-viewport-height');
   disconnectPort();
 });

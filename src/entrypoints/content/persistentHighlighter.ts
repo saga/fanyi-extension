@@ -236,7 +236,10 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
    * 刻意不调用 highlighter.run()——它绑定的是冒泡 mouseup，正是失效的根源。
    * 提交只在 pointerup / 松开 Shift / Ctrl+A 这些「选区已确定」的时刻发生。
    */
-  function installSelectionCapture(highlighter: Highlighter): () => void {
+  function installSelectionCapture(
+    highlighter: Highlighter,
+    onHighlightCreated: (source: unknown) => void,
+  ): () => void {
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let lastSelection: { signature: string; at: number } | null = null;
     // pointerup 与 mouseup 会在同一次划词中接连触发；高亮成功后设冷却时间，
@@ -318,6 +321,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
           restoreClonedSelection(snapshot);
           return false;
         }
+        // 不依赖库的 CREATE 事件：它在动态页面上可能丢失或被站点事件干扰。
+        // DOM 已经高亮成功后立即记录并持久化，保证侧栏列表与页面可见状态一致。
+        onHighlightCreated(source);
         const doms = highlighter.getDoms(source.id);
         if (doms.length === 0) {
           restoreClonedSelection(snapshot);
@@ -448,7 +454,12 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     instance = highlighter;
     storageKey = key;
     // 立即开放划词，不等 DOM 静止（最长 1.8s），否则页面刚加载时用户划词无反应。
-    detachSelectionCapture = installSelectionCapture(highlighter);
+    detachSelectionCapture = installSelectionCapture(highlighter, (source) => {
+      const record = sourceToRecord(source);
+      if (!record || pageRecords.has(record.id)) return;
+      pageRecords.set(record.id, record);
+      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
+    });
 
     await waitForDomToSettle();
     if (currentGeneration !== generation || requestedPageUrl !== pageUrl) return;

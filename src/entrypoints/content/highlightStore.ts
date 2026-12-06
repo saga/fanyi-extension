@@ -27,6 +27,11 @@ export interface HighlightStorageArea {
   remove(keys: string | string[]): Promise<void>;
 }
 export const HIGHLIGHT_STORAGE_PREFIX = 'fanyi:page-highlights:v1:';
+/** Sidepanel listens to storage changes to refresh its list immediately after a highlight is added/removed. */
+export function isHighlightStorageChange(changes: Record<string, unknown>, areaName: string): boolean {
+  return areaName === 'local'
+    && Object.keys(changes).some((key) => key.startsWith(HIGHLIGHT_STORAGE_PREFIX));
+}
 export const MAX_HIGHLIGHT_PAGE_BYTES = 768 * 1024;
 export const HIGHLIGHT_LIST_TEXT_LIMIT = 160;
 
