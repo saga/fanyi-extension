@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type Highlighter from 'web-highlighter';
 import {
   createHighlightRepository,
   createHighlightStorageKey,
@@ -16,6 +17,9 @@ import {
   type HighlightStorageArea,
   type PersistedHighlightSource,
 } from '../entrypoints/content/highlightStore';
+import { restoreOne } from '../entrypoints/content/persistentHighlighter';
+
+vi.mock('webextension-polyfill', () => ({ default: { storage: { local: {} } } }));
 
 function makeHighlight(id = 'highlight-1'): PersistedHighlightSource {
   return {
@@ -75,6 +79,62 @@ describe('highlight content consistency', () => {
     expect(highlightTextMatches([{ textContent: 'different text' }], 'a b c')).toBe(false);
     expect(highlightTextMatches([], 'a b c')).toBe(false);
     expect(highlightTextMatches([{ textContent: 'a b c' }], '')).toBe(false);
+  });
+});
+
+describe('persisted highlight restore outcome', () => {
+  const record = makeHighlight();
+
+  function fakeHighlighter(initial: Array<{ textContent: string }>, stored: Array<{ textContent: string }>) {
+    let doms = initial;
+    return {
+      getDoms: vi.fn(() => doms),
+      fromStore: vi.fn(() => { doms = stored; }),
+    };
+  }
+
+  it('restores when the existing wrapper still matches the saved text', () => {
+    const fake = fakeHighlighter([{ textContent: record.text }], []);
+    const discard = vi.fn();
+    expect(restoreOne(fake as unknown as Highlighter, record, discard)).toBe('restored');
+    expect(fake.fromStore).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('marks changed text as stale without retrying fromStore', () => {
+    const fake = fakeHighlighter([{ textContent: 'changed text' }], [{ textContent: record.text }]);
+    const discard = vi.fn();
+    expect(restoreOne(fake as unknown as Highlighter, record, discard)).toBe('stale');
+    expect(fake.fromStore).not.toHaveBeenCalled();
+    expect(discard).toHaveBeenCalledWith(record.id);
+  });
+
+  it('restores from stored metadata when the wrapper is not in the DOM', () => {
+    const fake = fakeHighlighter([], [{ textContent: record.text }]);
+    const discard = vi.fn();
+    expect(restoreOne(fake as unknown as Highlighter, record, discard)).toBe('restored');
+    expect(fake.fromStore).toHaveBeenCalledOnce();
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('marks a restored wrapper with changed text as stale', () => {
+    const fake = fakeHighlighter([], [{ textContent: 'changed text' }]);
+    const discard = vi.fn();
+    expect(restoreOne(fake as unknown as Highlighter, record, discard)).toBe('stale');
+    expect(discard).toHaveBeenCalledWith(record.id);
+  });
+
+  it('stays pending when the saved node is absent from the current DOM', () => {
+    const fake = fakeHighlighter([], []);
+    const discard = vi.fn();
+    expect(restoreOne(fake as unknown as Highlighter, record, discard)).toBe('pending');
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('stays pending when fromStore throws', () => {
+    const fake = fakeHighlighter([], []);
+    fake.fromStore.mockImplementation(() => { throw new Error('not in DOM'); });
+    expect(restoreOne(fake as unknown as Highlighter, record, vi.fn())).toBe('pending');
   });
 });
 

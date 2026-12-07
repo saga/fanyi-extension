@@ -99,28 +99,35 @@ function sourceToRecord(source: unknown): PersistedHighlightSource | null {
   };
 }
 
-function restoreOne(
+/**
+ * restored — wrapper present and text matches; stale — content changed, wrapper discarded;
+ * pending — the referenced node is not in the current DOM yet (virtualized feed etc.).
+ */
+export type RestoreOutcome = 'restored' | 'stale' | 'pending';
+
+export function restoreOne(
   highlighter: Highlighter,
   record: PersistedHighlightSource,
   discardStale: (id: string) => void,
-): boolean {
+): RestoreOutcome {
   try {
     const existing = highlighter.getDoms(record.id);
     if (existing.length > 0) {
-      if (highlightTextMatches(existing, record.text)) return true;
+      if (highlightTextMatches(existing, record.text)) return 'restored';
       discardStale(record.id);
+      return 'stale';
     }
     highlighter.fromStore(record.startMeta, record.endMeta, record.text, record.id, record.extra);
     const doms = highlighter.getDoms(record.id);
-    if (doms.length === 0) return false;
+    if (doms.length === 0) return 'pending';
     if (!highlightTextMatches(doms, record.text)) {
       discardStale(record.id);
-      return false;
+      return 'stale';
     }
-    return true;
+    return 'restored';
   } catch (error) {
     logger.debug('[Highlighter] A saved highlight could not be restored yet:', error);
-    return false;
+    return 'pending';
   }
 }
 
@@ -277,12 +284,16 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
           pending.delete(id);
           continue;
         }
-        if (restoreOne(target, record, (staleId) => removeStaleHighlight(target, staleId))) pending.delete(id);
+        // stale records are kept in storage but shown as inDom=false; they must not
+        // stay in the retry queue or produce a warning 15 seconds later.
+        if (restoreOne(target, record, (staleId) => removeStaleHighlight(target, staleId)) !== 'pending') {
+          pending.delete(id);
+        }
       }
       if (pending.size === 0 || attempts >= RESTORE_RETRY_LIMIT) {
         stopRestoreRetry();
         if (pending.size > 0) {
-          logger.warn('[Highlighter] 部分历史高亮未能匹配当前页面结构。', { count: pending.size });
+          logger.debug('[Highlighter] 部分历史高亮暂未出现在当前 DOM。', { count: pending.size });
         }
       }
     };
@@ -300,7 +311,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     restoreDeadline = setTimeout(() => {
       stopRestoreRetry();
       if (pending.size > 0) {
-        logger.warn('[Highlighter] 页面动态内容加载后仍有高亮无法恢复。', { count: pending.size });
+        // 虚拟列表/动态 feed 中被滚出的段落本来就不在 DOM。记录仍在存储中，
+        // 侧栏以 inDom=false 显示，属于预期状态，不是需要用户处理的错误。
+        logger.debug('[Highlighter] 页面动态内容加载后仍有高亮不在当前 DOM。', { count: pending.size });
       }
     }, RESTORE_RETRY_WINDOW_MS);
   }
@@ -548,7 +561,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     let restoredCount = 0;
     for (const record of saved) {
       if (tombstones.has(record.id) || !pageRecords.has(record.id)) continue;
-      if (restoreOne(highlighter, record, (id) => removeStaleHighlight(highlighter, id))) restoredCount += 1;
+      if (restoreOne(highlighter, record, (id) => removeStaleHighlight(highlighter, id)) === 'restored') {
+        restoredCount += 1;
+      }
     }
     restoreWithRetry(highlighter, saved.filter((record) => highlighter.getDoms(record.id).length === 0));
     logger.debug('[Highlighter] 已启动本页高亮。', { restored: restoredCount, saved: saved.length });
