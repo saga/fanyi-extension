@@ -1040,9 +1040,12 @@ describe('restricted content reveal (user enabled)', () => {
       <aside class="PaywallModalWrapper-itMFEN paywall-modal paywall-modal--paywall">Subscribe</aside>
       <div class="PaywallBarWrapper-gFBZnd paywall-bar">Subscribe</div>
       <aside class="PaywallInlineBarrierWrapper-bnHkma paywall-inline-barrier">Subscribe</aside>
+      <div class="InContentBarrierWrapper-abc123" data-testid="InContentBarrierWrapper">
+        Read beyond the headlines. Annual Digital 50¢/week
+      </div>
       <article><p class="paywall">Delivered article paragraph text.</p></article>
     `;
-    expect(hidePaywallShells(document)).toBe(3);
+    expect(hidePaywallShells(document)).toBe(4);
     for (const shell of Array.from(document.querySelectorAll('aside, div'))) {
       expect(shell.getAttribute(PAYWALL_HIDDEN_ATTR)).toBe('true');
     }
@@ -1050,6 +1053,34 @@ describe('restricted content reveal (user enabled)', () => {
 
     clearRestrictedContentReveal(document);
     expect(document.querySelectorAll(`[${PAYWALL_HIDDEN_ATTR}]`)).toHaveLength(0);
+  });
+
+  it('recognizes Condé Nast in-content barriers without a paywall class', () => {
+    document.body.innerHTML = `
+      <aside class="DualInContentBarrierWrapper-x1y2" data-testid="InContentBarrierWrapper">
+        Read beyond the headlines.
+      </aside>
+    `;
+    const shell = document.querySelector('aside')!;
+    expect(isPaywallUiElement(shell)).toBe(true);
+    expect(hidePaywallShells(document)).toBe(1);
+    expect(shell.getAttribute(PAYWALL_HIDDEN_ATTR)).toBe('true');
+  });
+
+  it('removes inline fade/mask styles from delivered gated paragraphs', () => {
+    document.body.innerHTML = `
+      <article>
+        <p class="paywall" style="opacity:.25;filter:blur(1px);-webkit-mask-image:linear-gradient(#000,transparent);mask-image:linear-gradient(#000,transparent)">
+          Gated paragraph text delivered with the page.
+        </p>
+      </article>
+    `;
+    const p = document.querySelector('p')!;
+    revealRestrictedNodes(document);
+    expect(p.style.opacity).toBe('');
+    expect(p.style.filter).toBe('');
+    expect(p.style.maskImage).toBe('');
+    expect(p.style.webkitMaskImage).toBe('');
   });
 });
 

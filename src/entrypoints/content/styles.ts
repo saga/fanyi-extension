@@ -268,5 +268,13 @@ export function getStyles(isMobile: boolean): string {
       mask-image: none !important;
     }
 
+    /* 站点用 ::after / ::before 的渐变遮罩做截断时一并移除。 */
+    [data-fanyi-paywall-body="true"]::before,
+    [data-fanyi-paywall-body="true"]::after {
+      display: none !important;
+      opacity: 0 !important;
+      background: none !important;
+    }
+
   `;
 }

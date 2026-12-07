@@ -830,9 +830,13 @@ export function isRestrictedContentRevealEnabled(): boolean {
   return revealRestrictedContentEnabled;
 }
 
-/** 站点的付费 UI 外壳（弹窗/底栏/内联 barrier），与已交付的正文段落区分。 */
+/**
+ * 站点的付费 UI 外壳（弹窗/底栏/内联 barrier），与已交付的正文段落区分。
+ * Condé Nast 系站点把内联 barrier 命名为 InContentBarrier / DualInContentBarrier，
+ * 类名里没有 paywall；data-testid 也没带 paywall，必须一并识别。
+ */
 const PAYWALL_UI_PATTERN =
-  /paywall[-_]?(?:modal|bar|barrier|inline|gateway|cta)|paywallmodal|paywallbar/i;
+  /paywall[-_]?(?:modal|bar|barrier|inline|gateway|cta)|paywallmodal|paywallbar|paywallbarthin|(?:in[-_]?)?content[-_]?barrier|journey[-_]?unit|full[-_]?barrier|truncation[-_]?message/i;
 
 /**
  * 是否为用户显式要求显示的付费 UI 外壳。仅在 reveal 开关打开时生效。
@@ -841,7 +845,8 @@ export function isPaywallUiElement(el: Element): boolean {
   if (!revealRestrictedContentEnabled) return false;
   const className = el.getAttribute('class') || '';
   const id = el.getAttribute('id') || '';
-  return PAYWALL_UI_PATTERN.test(className + ' ' + id);
+  const testId = el.getAttribute('data-testid') || '';
+  return PAYWALL_UI_PATTERN.test(className + ' ' + id + ' ' + testId);
 }
 
 /**
@@ -876,6 +881,10 @@ export function revealRestrictedNodes(root: Document | Element): number {
     style.removeProperty('max-height');
     style.removeProperty('overflow');
     style.removeProperty('filter');
+    style.removeProperty('mask');
+    style.removeProperty('mask-image');
+    style.removeProperty('-webkit-mask');
+    style.removeProperty('-webkit-mask-image');
     if (style.cssText !== before) changed += 1;
   }
   return changed;
@@ -893,7 +902,11 @@ export function hidePaywallShells(root: Document | Element): number {
   if (!doc) return 0;
   const scope: Element = root instanceof Document ? (doc.body || doc.documentElement) : root;
   let changed = 0;
-  const candidates = Array.from(scope.querySelectorAll('[class*="paywall"], [id*="paywall"]'));
+  const candidates = Array.from(scope.querySelectorAll(
+    '[class*="paywall" i], [id*="paywall" i], [class*="barrier" i], [id*="barrier" i],'
+    + ' [data-testid*="paywall" i], [data-testid*="barrier" i],'
+    + ' [class*="journey-unit" i], [class*="truncation" i]',
+  ));
   for (const el of candidates) {
     if (!isPaywallUiElement(el)) continue;
     if (!el.hasAttribute(PAYWALL_HIDDEN_ATTR)) {
