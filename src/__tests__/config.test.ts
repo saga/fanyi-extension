@@ -26,6 +26,7 @@ const defaultConfig: Config = {
   webEnhancedQuality: false,
   mobileFloatingButtonEnabled: true,
   highlightModeEnabled: false,
+  revealRestrictedContent: true,
   documentEnglishFontFamily: 'Georgia',
   documentChineseFontFamily: 'Noto Serif CJK SC',
   documentEnglishFontSize: 17,

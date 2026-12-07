@@ -248,5 +248,17 @@ export function getStyles(isMobile: boolean): string {
       pointer-events: none !important;
     }
 
+    /* reveal 模式：站点脚本用 class/CSS（而非内联样式）隐藏已交付的正文时强制显示。 */
+    [data-fanyi-paywall-body="true"] {
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      max-height: none !important;
+      overflow: visible !important;
+      filter: none !important;
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
+    }
+
   `;
 }

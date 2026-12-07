@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { extractBlocks, findBlockNode, buildNodeMap, collapseSpacedText } from '../entrypoints/utils/blockExtractor';
-import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, isAccessGateElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden } from '../entrypoints/utils/blockExtractor/rules';
+import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, isAccessGateElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden, setRestrictedContentReveal, revealRestrictedNodes, isPaywallUiElement } from '../entrypoints/utils/blockExtractor/rules';
 import { applyBlockTranslation } from '../entrypoints/utils/translationDisplay';
 
 // Mock matchSiteRule for shouldSkipBySiteRules tests
@@ -982,6 +982,57 @@ describe('blockExtractor - short pattern word boundary (\\b)', () => {
     document.body.appendChild(form);
     expect(isOverlayElement(form)).toBe(false);
     form.remove();
+  });
+});
+
+describe('restricted content reveal (user enabled)', () => {
+  beforeEach(() => {
+    setRestrictedContentReveal(true);
+    document.body.innerHTML = '';
+  });
+  afterEach(() => {
+    setRestrictedContentReveal(false);
+  });
+
+  it('extracts gated paragraphs but still excludes paywall UI shells', () => {
+    document.body.innerHTML = `
+      <aside class="paywall-modal paywall-modal--paywall">Subscribe to continue reading</aside>
+      <article class="article__body">
+        <p>First visible paragraph is long enough to be extracted normally.</p>
+        <p class="paywall">The second paragraph was delivered with the page and is gated only by client code.</p>
+      </article>
+    `;
+    const modal = document.querySelector('.paywall-modal')!;
+    expect(isPaywallUiElement(modal)).toBe(true);
+    expect(isAccessGateElement(modal)).toBe(true);
+    expect(isOverlayElement(modal)).toBe(true);
+    expect(isAccessGateElement(document.querySelector('p.paywall')!)).toBe(false);
+
+    const blocks = extractBlocks(document);
+    expect(blocks.some((b) => b.text.includes('gated only by client code'))).toBe(true);
+    expect(blocks.some((b) => b.text.includes('Subscribe to continue reading'))).toBe(false);
+  });
+
+  it('reveals inline-hidden gated paragraphs and marks them for CSS', () => {
+    document.body.innerHTML = `
+      <article>
+        <p class="paywall" hidden style="display:none;visibility:hidden">Hidden but already delivered paragraph text.</p>
+      </article>
+    `;
+    const p = document.querySelector('p')!;
+    expect(revealRestrictedNodes(document)).toBeGreaterThan(0);
+    expect(p.hasAttribute('hidden')).toBe(false);
+    expect(p.style.display).toBe('');
+    expect(p.getAttribute('data-fanyi-paywall-body')).toBe('true');
+  });
+
+  it('does not reveal paywall UI shells', () => {
+    document.body.innerHTML = `
+      <div class="paywall-modal" style="display:none">Subscribe now</div>
+    `;
+    const modal = document.querySelector('div')!;
+    expect(revealRestrictedNodes(document)).toBe(0);
+    expect(modal.style.display).toBe('none');
   });
 });
 

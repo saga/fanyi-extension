@@ -15,6 +15,11 @@
  */
 import browser from 'webextension-polyfill';
 import { getConfig } from './utils/config';
+import {
+  setRestrictedContentReveal,
+  isRestrictedContentRevealEnabled,
+  revealRestrictedNodes,
+} from './utils/blockExtractor';
 import { prepareDocument } from './utils/contentHelper';
 import { getStyles } from './content/styles';
 import { createPersistentHighlighter } from './content/persistentHighlighter';
@@ -85,13 +90,34 @@ export default defineContentScript({
 
     // 常驻网页高亮与翻译控制器解耦。自动高亮默认关闭，但历史高亮仍恢复、侧栏仍可管理；
     // 右键菜单的显式高亮不受开关影响。数据只写入扩展本地 storage，按页面 URL 隔离。
+    // 站点脚本可能在 hydration 时给正文重新加隐藏样式；reveal 开启时持续纠正。
+    let revealScheduled = false;
+    const scheduleReveal = () => {
+      if (revealScheduled || !isRestrictedContentRevealEnabled()) return;
+      revealScheduled = true;
+      requestAnimationFrame(() => {
+        revealScheduled = false;
+        if (isRestrictedContentRevealEnabled()) revealRestrictedNodes(document);
+      });
+    };
+    const revealObserver = new MutationObserver(scheduleReveal);
+    revealObserver.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['style', 'hidden', 'class'],
+    });
+
     const persistentHighlighter = createPersistentHighlighter();
     void persistentHighlighter.start();
     const syncHighlightMode = (enabled: boolean | undefined) => {
       persistentHighlighter.setEnabled(enabled === true);
     };
     void getConfig()
-      .then((config) => syncHighlightMode(config.highlightModeEnabled))
+      .then((config) => {
+        syncHighlightMode(config.highlightModeEnabled);
+        setRestrictedContentReveal(config.revealRestrictedContent !== false);
+      })
       .catch(() => undefined);
     // background 的 tabs.sendMessage 在 service worker 休眠/页面刚注入时会丢失。
     // 直接监听 storage 变化，保证 popup 与右键菜单的开关都能同步到本页。
@@ -99,8 +125,14 @@ export default defineContentScript({
       if (areaName !== 'local') return;
       const configChange = changes.config ?? changes['local:config'];
       if (!configChange?.newValue || typeof configChange.newValue !== 'object') return;
-      const enabled = (configChange.newValue as { highlightModeEnabled?: unknown }).highlightModeEnabled;
-      if (typeof enabled === 'boolean') syncHighlightMode(enabled);
+      const next = configChange.newValue as {
+        highlightModeEnabled?: unknown;
+        revealRestrictedContent?: unknown;
+      };
+      if (typeof next.highlightModeEnabled === 'boolean') syncHighlightMode(next.highlightModeEnabled);
+      if (typeof next.revealRestrictedContent === 'boolean') {
+        setRestrictedContentReveal(next.revealRestrictedContent);
+      }
     });
 
     // === 移动端入口 ===
@@ -248,6 +280,13 @@ export default defineContentScript({
      * 与整页翻译保持一致。
      */
     async function handleAction(action: 'translate' | 'restore' | 'toggle'): Promise<void> {
+      // 显式同步 reveal 开关，避免用户快速点击时异步初始化尚未完成。
+      try {
+        const config = await getConfig();
+        setRestrictedContentReveal(config.revealRestrictedContent !== false);
+      } catch {
+        // 读取配置失败时沿用当前开关状态，不阻塞翻译。
+      }
       const ctrl = await ensureController();
       if (action === 'translate') {
         await ctrl.start();

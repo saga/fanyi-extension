@@ -96,6 +96,8 @@ export interface Config {
   mobileFloatingButtonEnabled: boolean;
   /** Auto-highlight text as soon as a selection ends. Off by default; right-click highlight still works. */
   highlightModeEnabled: boolean;
+  /** Reveal article text that the site gates client-side but already delivered to the browser. */
+  revealRestrictedContent: boolean;
   shortcuts: ShortcutConfig;
   /** 是否使用服务端翻译（发送到 /fanyi/page） */
   useServerTranslation: boolean;
@@ -264,6 +266,7 @@ const defaultConfig: Config = {
   webEnhancedQuality: false,
   mobileFloatingButtonEnabled: true,
   highlightModeEnabled: false,
+  revealRestrictedContent: true,
   shortcuts: {
     translatePage: 'Alt+T',
     translateSelection: 'Alt+S',

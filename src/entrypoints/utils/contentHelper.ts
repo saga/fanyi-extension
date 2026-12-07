@@ -1,4 +1,11 @@
-import { extractBlocks, isAccessGateElement, isOverlayElement, type TextBlock } from './blockExtractor';
+import {
+  extractBlocks,
+  isAccessGateElement,
+  isOverlayElement,
+  isRestrictedContentRevealEnabled,
+  revealRestrictedNodes,
+  type TextBlock,
+} from './blockExtractor';
 import { assertUniqueBlockIds } from './blockIdGuard';
 import { buildChunks, type Chunk } from './chunkBuilder';
 import { detectArticleRoot, type ContentRoot } from './contentDetector';
@@ -946,6 +953,8 @@ function walkDataIsland(
  * 但若 DOM 明确标识了付费/订阅门禁，就不从隐藏 JSON 中回填正文。
  */
 function documentHasAccessGate(doc: Document): boolean {
+  // reveal 模式下不再因为付费 UI 外壳拒绝数据岛正文；用户已确认要显示浏览器已收到的内容。
+  if (isRestrictedContentRevealEnabled()) return false;
   const selector = [
     '[class]', '[id]', '[data-testid]', '[data-qa]',
     '[data-paywall]', '[data-gate]', '[data-access]', '[aria-label]',
@@ -1039,6 +1048,9 @@ export function prepareDocument(root: Document | Element, pageUrl?: string): {
   chunks: Chunk[];
   fullText: string;
 } {
+  // reveal 模式：站点脚本可能给已交付正文加内联隐藏样式；先还原再抽取。
+  if (isRestrictedContentRevealEnabled()) revealRestrictedNodes(root);
+
   // 优先使用文章容器，减少 TreeWalker 遍历范围
   const rootOrContent = root instanceof Document ? findArticleRoot(root, pageUrl) : root;
   const effectiveRoot: Element =

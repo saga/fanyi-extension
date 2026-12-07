@@ -147,6 +147,15 @@
             <span>高亮模式：选中文字即标记</span>
           </label>
           <span class="hint-text">默认关闭。关闭时仍可选中文字后右键选择“高亮”；标记在侧栏“高亮”tab 管理。</span>
+          <label class="switch-item">
+            <input
+              type="checkbox"
+              v-model="config.revealRestrictedContent"
+              @change="saveConfig"
+            />
+            <span>显示网页已加载但被遮挡的正文</span>
+          </label>
+          <span class="hint-text">默认开启。仅显示浏览器已收到的正文，不登录、不改订阅状态。</span>
           <label class="switch-item quality-mode-item">
             <input
               type="checkbox"

@@ -175,6 +175,10 @@ export {
   hasTranslateBlockClass,
   isOverlayElement,
   isAccessGateElement,
+  setRestrictedContentReveal,
+  isRestrictedContentRevealEnabled,
+  isPaywallUiElement,
+  revealRestrictedNodes,
 } from './rules';
 
 import { logger } from '../../../utils/logger';

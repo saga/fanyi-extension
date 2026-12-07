@@ -817,6 +817,71 @@ export function isLowPriorityElement(el: Element): boolean {
 }
 
 /**
+ * 用户显式开启后，把网站已随页面 HTML 交付、但由客户端脚本遮住的正文视为可翻译内容。
+ * 仅影响本扩展的抽取/展示，不改网站账号、cookie 或订阅状态。
+ */
+let revealRestrictedContentEnabled = false;
+
+export function setRestrictedContentReveal(enabled: boolean): void {
+  revealRestrictedContentEnabled = enabled === true;
+}
+
+export function isRestrictedContentRevealEnabled(): boolean {
+  return revealRestrictedContentEnabled;
+}
+
+/** 站点的付费 UI 外壳（弹窗/底栏/内联 barrier），与已交付的正文段落区分。 */
+const PAYWALL_UI_PATTERN =
+  /paywall[-_]?(?:modal|bar|barrier|inline|gateway|cta)|paywallmodal|paywallbar/i;
+
+/**
+ * 是否为用户显式要求显示的付费 UI 外壳。仅在 reveal 开关打开时生效。
+ */
+export function isPaywallUiElement(el: Element): boolean {
+  if (!revealRestrictedContentEnabled) return false;
+  const className = el.getAttribute('class') || '';
+  const id = el.getAttribute('id') || '';
+  return PAYWALL_UI_PATTERN.test(className + ' ' + id);
+}
+
+/**
+ * 去掉站点脚本对已交付正文施加的客户端隐藏样式，让扩展能抽取并展示这些段落。
+ * 只处理带 paywall 类且位于文章/正文容器内的段落类节点，不触碰弹窗外壳。
+ */
+export function revealRestrictedNodes(root: Document | Element): number {
+  if (!revealRestrictedContentEnabled) return 0;
+  const doc = root instanceof Document ? root : root.ownerDocument;
+  if (!doc) return 0;
+  const scope: Element = root instanceof Document ? (doc.body || doc.documentElement) : root;
+  const nodes = Array.from(scope.querySelectorAll('[class~="paywall"]'));
+  let changed = 0;
+  for (const el of nodes) {
+    if (isPaywallUiElement(el)) continue;
+    if (!(el instanceof HTMLElement)) continue;
+    const tag = el.tagName.toLowerCase();
+    if (!['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'div', 'hr'].includes(tag)) continue;
+    if (el.hasAttribute('hidden')) {
+      el.removeAttribute('hidden');
+      changed += 1;
+    }
+    if (!el.hasAttribute('data-fanyi-paywall-body')) {
+      el.setAttribute('data-fanyi-paywall-body', 'true');
+      changed += 1;
+    }
+    const style = el.style;
+    const before = style.cssText;
+    style.removeProperty('display');
+    style.removeProperty('visibility');
+    style.removeProperty('opacity');
+    style.removeProperty('max-height');
+    style.removeProperty('overflow');
+    style.removeProperty('filter');
+    if (style.cssText !== before) changed += 1;
+  }
+  return changed;
+}
+
+/**
  * 判断节点是否为订阅/付费访问门禁。该判断只用于避免扩展隐藏门禁或从
  * 页面数据岛读取受限正文，不会尝试改变网站的访问状态。
  */
@@ -828,6 +893,11 @@ const ACCESS_GATE_TEXT_PATTERN =
   /subscribe to (?:continue|read|unlock)|members? only|paid subscribers? only|premium content|subscription required|sign in to (?:continue|read)/i;
 
 export function isAccessGateElement(el: Element, includeContentRoots = false): boolean {
+  // 用户显式开启 reveal 时，已随 HTML 交付的正文不再当作访问门禁；只有真正的
+  // 付费 UI 外壳仍被排除在正文抽取之外（由 isPaywallUiElement / overlay 处理）。
+  if (revealRestrictedContentEnabled) {
+    return isPaywallUiElement(el);
+  }
   // 文章/页面根节点可以带有 has-paywall、paid-content 等状态类；只要正文已在
   // DOM 中正常呈现，就不应因为根容器的状态类而跳过整篇文章。
   const isContentRoot = el.matches('article, main, [role="main"], [role="article"]');
@@ -869,6 +939,8 @@ export function isAccessGateElement(el: Element, includeContentRoots = false): b
  * 站点 CMS 包装（如 Substack 的 .overlay-zrMCxn），不在此列。
  */
 export function isOverlayElement(el: Element): boolean {
+  // reveal 模式下，付费 UI 外壳属于可隐藏的遮挡层；即使它嵌在正文容器内也一样。
+  if (revealRestrictedContentEnabled && isPaywallUiElement(el)) return true;
   if (isAccessGateElement(el)) return false;
   const inArticle = el.closest('article, main, [role="main"], [role="article"]');
   if (inArticle) return false;
