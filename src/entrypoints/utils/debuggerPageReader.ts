@@ -21,6 +21,11 @@ interface ChromeDebuggerApi {
   getTargets?(): Promise<TargetInfo[]>;
 }
 
+/** chrome 命名空间里只有 debugger 子 API 会被这里使用。 */
+interface ChromeApiWithDebugger {
+  debugger?: ChromeDebuggerApi;
+}
+
 interface RuntimeEvaluateResponse {
   result?: { type?: string; value?: unknown };
   exceptionDetails?: { text?: string; exception?: { description?: string } };
@@ -114,7 +119,7 @@ export async function readPageHtmlWithDebugger(
 /** Chrome-only API; Firefox has no chrome.debugger implementation. */
 export async function getPageHtmlViaDebugger(tabId: number): Promise<string | null> {
   const chromeApi = (globalThis as typeof globalThis & {
-    chrome?: ChromeDebuggerApi;
+    chrome?: ChromeApiWithDebugger;
   }).chrome;
   return (await readPageHtmlWithDebuggerDetailed(chromeApi?.debugger, tabId)).html;
 }
