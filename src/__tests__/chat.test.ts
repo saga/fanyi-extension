@@ -59,7 +59,7 @@ describe('chat service', () => {
   });
 
   it.each([
-    ['deepseek', 'https://api.deepseek.com', 'deepseek-flash'],
+    ['deepseek', 'https://api.deepseek.com', 'deepseek-v4-flash'],
     ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.8-flash'],
     ['openai', 'https://api.openai.com/v1', 'gpt-4.1-mini'],
     ['compatible', 'https://api.example.com/v1', 'custom-model'],

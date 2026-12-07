@@ -1487,6 +1487,7 @@ export default defineBackground({
       const pendingToolResults = new Map<string, {
         resolve: (value: { approved: boolean; summary: string }) => void;
         reject: (reason: Error) => void;
+        rearm: () => void;
       }>();
       port.onDisconnect.addListener(() => {
         controller.abort();
@@ -1494,29 +1495,39 @@ export default defineBackground({
         pendingToolResults.clear();
       });
 
+      // 侧栏在等待确认期间每 20s 发一次 tool_heartbeat。连续 60s 没有心跳，
+      // 说明侧栏已不再等待（被挂起/界面异常），与其无限挂起不如明确失败。
+      const TOOL_CONFIRM_IDLE_MS = 60_000;
       const waitForToolResult = (requestId: string): Promise<{ approved: boolean; summary: string }> =>
         new Promise((resolve, reject) => {
-          const onAbort = () => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const settle = (fn: () => void) => {
+            if (timer) clearTimeout(timer);
+            timer = undefined;
+            controller.signal.removeEventListener('abort', onAbort);
             pendingToolResults.delete(requestId);
-            reject(new Error('工具确认已取消'));
+            fn();
+          };
+          const onAbort = () => settle(() => reject(new Error('工具确认已取消')));
+          const rearm = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => settle(() => reject(new Error('等待工具确认超时（侧栏无响应），请重试'))), TOOL_CONFIRM_IDLE_MS);
           };
           controller.signal.addEventListener('abort', onAbort, { once: true });
           pendingToolResults.set(requestId, {
-            resolve: (value) => {
-              controller.signal.removeEventListener('abort', onAbort);
-              pendingToolResults.delete(requestId);
-              resolve(value);
-            },
-            reject: (error) => {
-              controller.signal.removeEventListener('abort', onAbort);
-              pendingToolResults.delete(requestId);
-              reject(error);
-            },
+            rearm,
+            resolve: (value) => settle(() => resolve(value)),
+            reject: (error) => settle(() => reject(error)),
           });
+          rearm();
         });
 
       port.onMessage.addListener((msg: unknown) => {
         const incoming = msg as Record<string, unknown>;
+        if (incoming.type === 'tool_heartbeat') {
+          for (const pending of pendingToolResults.values()) pending.rearm();
+          return;
+        }
         if (incoming.type === 'tool_result' && typeof incoming.requestId === 'string') {
           const pending = pendingToolResults.get(incoming.requestId);
           if (pending) {

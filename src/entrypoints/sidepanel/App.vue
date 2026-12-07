@@ -21,7 +21,7 @@
         :class="{ active: activeTab === 'chat' }"
         :aria-selected="activeTab === 'chat'"
         @click="activeTab = 'chat'"
-      >对话</button>
+      >对话<span v-if="pendingAgentTool" class="tab-dot" aria-label="有浏览器操作待确认"></span></button>
       <button
         type="button"
         role="tab"
@@ -512,6 +512,8 @@ const highlightItems = ref<HighlightItem[]>([]);
 const highlightsLoading = ref(false);
 const highlightError = ref('');
 const highlightBusyId = ref<string | null>(null);
+// 并发 loadHighlights 时只让最后一次请求的结果落地，避免旧响应覆盖新列表。
+let highlightsRequestSeq = 0;
 const chatThinkingMode = ref<'disabled' | 'adaptive' | 'enabled'>('adaptive');
 const chatEffort = ref<'low' | 'medium' | 'high' | 'xhigh'>('medium');
 const chatSkillIds = ref<string[]>([]);
@@ -661,7 +663,7 @@ async function loadChatOptions() {
     : savedApiBaseUrl || CHAT_API_DEFAULTS[chatProvider.value].baseUrl;
   chatApiKey.value = config.chatApiKey || '';
   const savedModel = config.chatModel || '';
-  const obsoleteDefaultModel = (chatProvider.value === 'deepseek' && ['deepseek-chat', 'deepseek-v4-flash'].includes(savedModel))
+  const obsoleteDefaultModel = (chatProvider.value === 'deepseek' && ['deepseek-chat', 'deepseek-flash'].includes(savedModel))
     || (chatProvider.value === 'gemini' && savedModel === 'gemini-2.5-flash');
   const translationModelProvider = translationUseLocalAgent.value
     ? (translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy')
@@ -1130,6 +1132,58 @@ function getCurrentSourceTabId(): number | undefined {
   return resolvedSourceTabId.value ?? getSourceTabId();
 }
 
+function isReadableTabUrl(url?: string): boolean {
+  return !!url && /^(https?|file):\/\//i.test(url);
+}
+
+let sourceTabRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+// 标签页快速切换/导航时，旧请求的响应不得覆盖新页面。
+let contextRequestSeq = 0;
+
+/**
+ * 侧栏窗口级（Firefox）时跟随当前激活的标签页。
+ * 不打断进行中的生成或待确认的工具调用，避免把在途对话换掉。
+ */
+async function followActiveTab(tabId: number): Promise<void> {
+  if (streaming.value || pendingAgentTool.value) return;
+  if (tabId === resolvedSourceTabId.value) return;
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  if (!tab || !isReadableTabUrl(tab.url)) return;
+  await loadContext(tabId);
+  if (activeTab.value === 'highlights') void loadHighlights();
+}
+
+async function onSidebarTabActivated(info: { tabId: number; windowId: number }): Promise<void> {
+  if (!isFirefox.value) return;
+  try {
+    const current = await browser.windows?.getCurrent();
+    // 多窗口时只跟随侧栏所在窗口的标签页。
+    if (current?.id != null && info.windowId !== current.id) return;
+  } catch {
+    /* 无法确定窗口时退回跟随 */
+  }
+  void followActiveTab(info.tabId);
+}
+
+/** 来源标签页导航到新 URL（含 SPA 路由）时刷新上下文，避免继续聊旧页面。 */
+function onSourceTabUpdated(tabId: number, changeInfo: { status?: string; url?: string }): void {
+  if (tabId !== resolvedSourceTabId.value) return;
+  if (!changeInfo.url && changeInfo.status !== 'complete') return;
+  if (streaming.value || pendingAgentTool.value) return;
+  if (sourceTabRefreshTimer) clearTimeout(sourceTabRefreshTimer);
+  // SPA 路由更新时 status 不一定变 complete；等 400ms 让 DOM 稳定后再取正文。
+  sourceTabRefreshTimer = setTimeout(() => {
+    sourceTabRefreshTimer = undefined;
+    void browser.tabs.get(tabId).then((tab) => {
+      if (!tab?.url || !isReadableTabUrl(tab.url)) return;
+      if (tab.url === pageContext.value?.url) return;
+      return loadContext(tabId).then(() => {
+        if (activeTab.value === 'highlights') void loadHighlights();
+      });
+    }).catch(() => undefined);
+  }, 400);
+}
+
 /** 把高亮管理消息经 background 转发给目标页的 content script。 */
 async function sendHighlightMessage<T>(message: Record<string, unknown>): Promise<T> {
   const tabId = getCurrentSourceTabId();
@@ -1151,20 +1205,24 @@ async function sendHighlightMessage<T>(message: Record<string, unknown>): Promis
 async function loadHighlights(): Promise<void> {
   const tabId = getCurrentSourceTabId();
   if (tabId == null) {
+    highlightsRequestSeq += 1;
     highlightItems.value = [];
     highlightError.value = '当前没有可读取的网页。';
     return;
   }
+  const requestId = ++highlightsRequestSeq;
   highlightsLoading.value = true;
   highlightError.value = '';
   try {
     const items = await sendHighlightMessage<HighlightItem[] | null>({ action: 'listHighlights' });
+    if (requestId !== highlightsRequestSeq) return;
     highlightItems.value = Array.isArray(items) ? items : [];
   } catch (error) {
+    if (requestId !== highlightsRequestSeq) return;
     highlightItems.value = [];
     highlightError.value = error instanceof Error ? error.message : '读取高亮失败';
   } finally {
-    highlightsLoading.value = false;
+    if (requestId === highlightsRequestSeq) highlightsLoading.value = false;
   }
 }
 
@@ -1184,7 +1242,8 @@ async function jumpToHighlight(id: string): Promise<void> {
   highlightBusyId.value = id;
   try {
     const found = await sendHighlightMessage<boolean>({ action: 'jumpToHighlight', id });
-    if (!found) highlightError.value = '这条高亮已不在当前页面，可能页面内容已变化。';
+    if (found) highlightError.value = '';
+    else highlightError.value = '这条高亮已不在当前页面，可能页面内容已变化。';
   } catch (error) {
     highlightError.value = error instanceof Error ? error.message : '定位高亮失败';
   } finally {
@@ -1212,6 +1271,10 @@ function reloadContext() {
 }
 
 async function loadContext(preferredTabId?: number, restoreHistory = true) {
+  const requestId = ++contextRequestSeq;
+  // 记录切换前的页面身份，用于判断是否真的换了页。
+  const previousTabId = resolvedSourceTabId.value;
+  const previousPageUrl = pageContext.value?.url;
   pageControlEpoch += 1;
   pageDomEpoch += 1;
   resolvedSourceTabId.value = preferredTabId ?? getSourceTabId();
@@ -1230,9 +1293,18 @@ async function loadContext(preferredTabId?: number, restoreHistory = true) {
       action: 'getPageContext',
       sourceTabId: preferredTabId ?? getSourceTabId(),
     })) as GetPageContextResponse;
+    if (requestId !== contextRequestSeq) return;
     if (resp.success) {
+      const nextTabId = resp.tabId ?? getSourceTabId();
+      // 页面已切换时清空对话，避免旧页面的消息显示在新页面上、
+      // 并被 saveHistory 写到新页面的历史 key 下（下次打开就串页）。
+      // restoreHistory=false 是工具执行中的目标页切换，必须保留在途对话。
+      if (restoreHistory && (previousPageUrl !== resp.context.url || previousTabId !== nextTabId)) {
+        messages.value = [];
+        lastUsage.value = null;
+      }
       pageContext.value = resp.context;
-      resolvedSourceTabId.value = resp.tabId ?? getSourceTabId();
+      resolvedSourceTabId.value = nextTabId;
       // 页面控制随页面上下文自动启用；用户暂停后不再自动打开。
       if (pageControlEnabled.value) pageDomEnabled.value = true;
       clearCookieSnapshot();
@@ -1242,6 +1314,7 @@ async function loadContext(preferredTabId?: number, restoreHistory = true) {
       // Firefox's desktop sidebar has no sourceTabId query parameter. Once
       // background resolves the active page, try restoring that tab's history.
       const restored = restoreHistory ? await loadHistory() : false;
+      if (requestId !== contextRequestSeq) return;
       status.value = 'ready';
       if (!restored) void saveHistory();
     } else {
@@ -1252,6 +1325,7 @@ async function loadContext(preferredTabId?: number, restoreHistory = true) {
       void refreshPermissionStatus();
     }
   } catch (e) {
+    if (requestId !== contextRequestSeq) return;
     errorMsg.value = e instanceof Error ? e.message : '加载失败';
     status.value = 'error';
     manualMode.value = true;
@@ -1364,8 +1438,12 @@ function usePrompt(text: string) {
  *   否则会留一个空白标签。Chrome 侧栏下 tabs.getCurrent() 返回 undefined，不会误关。
  */
 async function clearChat() {
-  // 先断开对话端口，background 会 abort 在途请求（不再浪费配额）
+  // 先断开对话端口，background 会 abort 在途请求（不再浪费配额）。
+  // disconnectPort 会先清空 currentPort，端口 onDisconnect 里的状态复位因此不会执行，
+  // 必须在这里显式复位，否则清空后界面永久停在“生成中”、无法再发送。
   disconnectPort();
+  streaming.value = false;
+  agentToolExecuting.value = false;
   messages.value = [];
   input.value = '';
   lastUsage.value = null;
@@ -1464,9 +1542,11 @@ async function send() {
   ];
 
   messages.value.push({ role: 'user', content: question });
-  // 持有引用，避免 noUncheckedIndexedAccess 下的 undefined 报错
-  const assistantTurn: ChatTurn = { role: 'assistant', content: '' };
-  messages.value.push(assistantTurn);
+  // push 后再从数组取回元素：拿到的是 Vue 的响应式代理。
+  // 若继续持有 push 前的原始对象，Vue 3 收不到属性变更通知，
+  // 流式 partial 不会实时渲染，气泡只在结束时一次性更新。
+  messages.value.push({ role: 'assistant', content: '' });
+  const assistantTurn: ChatTurn = messages.value[messages.value.length - 1]!;
   input.value = '';
   lastUsage.value = null;
   streaming.value = true;
@@ -1516,6 +1596,9 @@ async function send() {
         request: m.request,
         ...(m.request.tool === 'page.click' ? { previewLoading: true } : {}),
       };
+      // 确认框在对话页内；用户可能正停在其他 tab，切回来才能看到并批准，
+      // 否则对话会在 background 等待 tool_result 时无声挂起。
+      activeTab.value = 'chat';
       pendingAgentTool.value = pending;
       startAgentToolHeartbeat(port);
       assistantTurn.content = '等待确认浏览器操作：' + agentToolTitle(m.request);
@@ -1902,6 +1985,8 @@ onMounted(async () => {
   window.visualViewport?.addEventListener('scroll', syncVisualViewport);
   window.addEventListener('resize', syncVisualViewport);
   browser.storage.onChanged.addListener(onHighlightStorageChanged);
+  browser.tabs.onActivated.addListener(onSidebarTabActivated);
+  browser.tabs.onUpdated.addListener(onSourceTabUpdated);
   // 模型目录不可用不应阻塞正文加载和基础对话。
   void loadChatOptions().catch((error) => { chatOptionsError.value = error instanceof Error ? error.message : String(error); });
   void refreshPermissionStatus();
@@ -1920,6 +2005,9 @@ onUnmounted(() => {
   window.visualViewport?.removeEventListener('scroll', syncVisualViewport);
   window.removeEventListener('resize', syncVisualViewport);
   browser.storage.onChanged.removeListener(onHighlightStorageChanged);
+  browser.tabs.onActivated.removeListener(onSidebarTabActivated);
+  browser.tabs.onUpdated.removeListener(onSourceTabUpdated);
+  if (sourceTabRefreshTimer) clearTimeout(sourceTabRefreshTimer);
   document.documentElement.style.removeProperty('--chat-viewport-height');
   disconnectPort();
 });

@@ -6,6 +6,7 @@ import {
   createHighlightStorageKey,
   highlightTextMatches,
   isExtensionContextInvalidated,
+  mergeHighlightRecords,
   toHighlightListItem,
   type HighlightListItem,
   type PersistedHighlightSource,
@@ -146,6 +147,12 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   // This page's highlight records, mirrored from the active highlighter's events.
   // Kept at controller scope so list()/remove() can serve the sidepanel manager.
   const pageRecords = new Map<string, PersistedHighlightSource>();
+  // 本页已删除的 id；保存时用于阻止其他标签页的旧快照把它复活。
+  const tombstones = new Set<string>();
+  // 上次读/写存储时看到的 id 集合，用于识别其他标签页的删除。
+  let lastStoredIds: Set<string> | null = null;
+  // 主动持久化入口：库对不在 DOM 中的高亮不发 REMOVE 事件，删除必须显式落盘。
+  let persistCurrent: (() => void) | null = null;
 
   /** 内容已变化的历史高亮不重新绘制；保留存储记录，侧栏会以 inDom=false 显示。 */
   function removeStaleHighlight(highlighter: Highlighter, id: string): void {
@@ -190,6 +197,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     detachSelectionCapture = null;
     highlightFromSelection = null;
     cancelPendingSelectionCommit = null;
+    persistCurrent = null;
+    tombstones.clear();
+    lastStoredIds = null;
     pageRecords.clear();
     if (!instance) {
       storageKey = null;
@@ -209,6 +219,19 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     }
   }
 
+  /** 静默移除 DOM 包装（不发 REMOVE，避免被当成用户删除再次持久化）。 */
+  function removeWrapperQuietly(id: string): void {
+    const previous = suppressEvents;
+    suppressEvents = true;
+    try {
+      instance?.remove(id);
+    } catch {
+      /* 包装已不存在，无需处理 */
+    } finally {
+      suppressEvents = previous;
+    }
+  }
+
   function schedulePersist(
     key: string,
     records: Map<string, PersistedHighlightSource>,
@@ -218,7 +241,24 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     const snapshot = Array.from(records.values());
     queue.current = queue.current
       .catch(() => undefined)
-      .then(() => (storageUnavailable ? undefined : repository.save(key, snapshot)))
+      .then(async () => {
+        if (storageUnavailable) return;
+        if (storageKey !== key) {
+          // 已离开该页面：按原样写完这次快照，不改动新页面的状态。
+          await repository.save(key, snapshot);
+          return;
+        }
+        const stored = await repository.load(key);
+        const { merged, externalDeletedIds } = mergeHighlightRecords(
+          stored, snapshot, tombstones, lastStoredIds,
+        );
+        for (const id of externalDeletedIds) {
+          pageRecords.delete(id);
+          removeWrapperQuietly(id);
+        }
+        lastStoredIds = new Set(merged.map((record) => record.id));
+        await repository.save(key, merged);
+      })
       .catch((error: unknown) => {
         if (handleStorageError(error)) return;
         logger.warn('[Highlighter] 本地高亮保存失败；当前页面高亮仍保留在内存中。', error);
@@ -231,6 +271,12 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     let attempts = 0;
     const retry = () => {
       for (const [id, record] of pending) {
+        // 用户可能已在侧栏删除该高亮（甚至就在等待 DOM 静止期间）：
+        // 不再为已删除的记录重建 DOM 包装。
+        if (tombstones.has(id) || !pageRecords.has(id)) {
+          pending.delete(id);
+          continue;
+        }
         if (restoreOne(target, record, (staleId) => removeStaleHighlight(target, staleId))) pending.delete(id);
       }
       if (pending.size === 0 || attempts >= RESTORE_RETRY_LIMIT) {
@@ -464,7 +510,12 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     });
     pageRecords.clear();
     for (const record of saved) pageRecords.set(record.id, record);
+    tombstones.clear();
+    lastStoredIds = new Set(saved.map((record) => record.id));
     const writeQueue = { current: Promise.resolve() };
+    const persist = () => {
+      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
+    };
 
     highlighter.on(Highlighter.event.CREATE, (data: { sources: unknown[]; type: string }) => {
       if (suppressEvents || data.type !== 'from-input' || !Array.isArray(data.sources)) return;
@@ -472,22 +523,23 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
         const record = sourceToRecord(source);
         if (record) pageRecords.set(record.id, record);
       }
-      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
+      persist();
     });
     highlighter.on(Highlighter.event.REMOVE, (data: { ids: string[] }) => {
       if (suppressEvents || !Array.isArray(data.ids)) return;
       for (const id of data.ids) pageRecords.delete(id);
-      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
+      persist();
     });
 
     instance = highlighter;
     storageKey = key;
+    persistCurrent = persist;
     // 立即开放划词，不等 DOM 静止（最长 1.8s），否则页面刚加载时用户划词无反应。
     detachSelectionCapture = installSelectionCapture(highlighter, (source) => {
       const record = sourceToRecord(source);
       if (!record || pageRecords.has(record.id)) return;
       pageRecords.set(record.id, record);
-      if (storageKey) schedulePersist(storageKey, pageRecords, writeQueue);
+      persist();
     });
 
     await waitForDomToSettle();
@@ -495,6 +547,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
 
     let restoredCount = 0;
     for (const record of saved) {
+      if (tombstones.has(record.id) || !pageRecords.has(record.id)) continue;
       if (restoreOne(highlighter, record, (id) => removeStaleHighlight(highlighter, id))) restoredCount += 1;
     }
     restoreWithRetry(highlighter, saved.filter((record) => highlighter.getDoms(record.id).length === 0));
@@ -547,7 +600,9 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
         try {
           const saved = await repository.load(storageKey);
           const byId = new Map(saved.map((record) => [record.id, record]));
-          for (const [id, record] of pageRecords) if (!byId.has(id)) byId.set(id, record);
+          for (const [id, record] of pageRecords) {
+            if (!byId.has(id) && !tombstones.has(id)) byId.set(id, record);
+          }
           return Array.from(byId.values()).map((record) =>
             toHighlightListItem(record, (instance?.getDoms(record.id).length ?? 0) > 0));
         } catch (error) {
@@ -556,13 +611,18 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
           }
         }
       }
-      return Array.from(pageRecords.values()).map((record) =>
-        toHighlightListItem(record, (instance?.getDoms(record.id).length ?? 0) > 0));
+      return Array.from(pageRecords.values())
+        .filter((record) => !tombstones.has(record.id))
+        .map((record) => toHighlightListItem(record, (instance?.getDoms(record.id).length ?? 0) > 0));
     },
     async remove(id: string): Promise<void> {
+      const existed = (instance?.getDoms(id).length ?? 0) > 0;
+      tombstones.add(id);
       pageRecords.delete(id);
-      // instance.remove() emits REMOVE, whose handler already persists the change.
+      // instance.remove() 只在包装仍存在时发 REMOVE，其 handler 会持久化；
+      // 不在 DOM 中的陈旧高亮没有事件，必须显式保存，否则删除只停留在内存里。
       instance?.remove(id);
+      if (!existed) persistCurrent?.();
     },
     async jumpTo(id: string): Promise<boolean> {
       const doms = instance?.getDoms(id) ?? [];

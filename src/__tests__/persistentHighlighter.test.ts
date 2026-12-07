@@ -4,6 +4,7 @@ import {
   createHighlightStorageKey,
   isExtensionContextInvalidated,
   isHighlightStorageChange,
+  mergeHighlightRecords,
   HIGHLIGHT_STORAGE_PREFIX,
   MAX_HIGHLIGHT_PAGE_BYTES,
   normalizeHighlightPageUrl,
@@ -89,6 +90,35 @@ describe('sidepanel highlight list items', () => {
     expect(item.text).toBe('字'.repeat(HIGHLIGHT_LIST_TEXT_LIMIT) + '…');
     expect(item.text).toHaveLength(HIGHLIGHT_LIST_TEXT_LIMIT + 1);
     expect(item.inDom).toBe(false);
+  });
+});
+
+describe('cross-tab highlight merge', () => {
+  const a = makeHighlight('a');
+  const b = makeHighlight('b');
+
+  it('keeps highlights added by another tab while saving local ones', () => {
+    const { merged } = mergeHighlightRecords([a], [b], new Set(), new Set(['a']));
+    expect(merged.map((record) => record.id).sort()).toEqual(['a', 'b']);
+  });
+
+  it('never resurrects ids deleted in this tab', () => {
+    const { merged } = mergeHighlightRecords([a, b], [a], new Set(['b']), new Set(['a', 'b']));
+    expect(merged.map((record) => record.id)).toEqual(['a']);
+  });
+
+  it('reports ids deleted by another tab using the stored baseline', () => {
+    const { merged, externalDeletedIds } = mergeHighlightRecords(
+      [a], [a, b], new Set(), new Set(['a', 'b']),
+    );
+    expect(externalDeletedIds).toEqual(['b']);
+    expect(merged.map((record) => record.id)).toEqual(['a']);
+  });
+
+  it('unions stored and local records on the first write without a baseline', () => {
+    const { merged, externalDeletedIds } = mergeHighlightRecords([a], [b], new Set(), null);
+    expect(externalDeletedIds).toEqual([]);
+    expect(merged.map((record) => record.id).sort()).toEqual(['a', 'b']);
   });
 });
 

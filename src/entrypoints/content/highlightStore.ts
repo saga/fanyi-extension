@@ -158,6 +158,34 @@ function readStoredHighlights(value: unknown): PersistedHighlightSource[] {
     .map(normalizePersistedHighlight)
     .filter((item): item is PersistedHighlightSource => item !== null);
 }
+
+/**
+ * 同一 URL 可能同时开在多个标签页，而存储按 URL 共享。
+ * 保存前把本地快照与最新存储合并，避免后保存的标签页抹掉别的标签页新增的高亮：
+ * - stored 是权威基线，保留其中本地没有的记录；
+ * - tombstones 是本标签页已删除的 id，必须过滤掉（不能复活）；
+ * - baselineIds 是上次读写的存储 id 集合：其中的 id 现在从存储消失，
+ *   说明是别的标签页删除的，返回给调用方同步移除本地 DOM。
+ */
+export function mergeHighlightRecords(
+  stored: PersistedHighlightSource[],
+  local: PersistedHighlightSource[],
+  tombstones: ReadonlySet<string>,
+  baselineIds: ReadonlySet<string> | null,
+): { merged: PersistedHighlightSource[]; externalDeletedIds: string[] } {
+  const storedById = new Map(stored.map((record) => [record.id, record]));
+  const externalDeletedIds = baselineIds
+    ? [...baselineIds].filter((id) => !storedById.has(id) && !tombstones.has(id))
+    : [];
+  const externallyDeleted = new Set(externalDeletedIds);
+  const merged = new Map(storedById);
+  for (const id of tombstones) merged.delete(id);
+  for (const record of local) {
+    if (tombstones.has(record.id) || externallyDeleted.has(record.id)) continue;
+    merged.set(record.id, record);
+  }
+  return { merged: [...merged.values()], externalDeletedIds };
+}
 export function createHighlightRepository(storage: HighlightStorageArea) {
   return {
     async load(storageKey: string): Promise<PersistedHighlightSource[]> {
