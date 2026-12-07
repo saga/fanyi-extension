@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { extractBlocks, findBlockNode, buildNodeMap, collapseSpacedText } from '../entrypoints/utils/blockExtractor';
-import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, isAccessGateElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden, setRestrictedContentReveal, revealRestrictedNodes, isPaywallUiElement } from '../entrypoints/utils/blockExtractor/rules';
+import { shouldSkipByClass, isLowPriorityElement, isOverlayElement, isAccessGateElement, classifyNode, isParagraphLikeElement, normalizeBlockText, isElementHidden, setRestrictedContentReveal, revealRestrictedNodes, isPaywallUiElement, hidePaywallShells, clearRestrictedContentReveal, PAYWALL_HIDDEN_ATTR } from '../entrypoints/utils/blockExtractor/rules';
 import { applyBlockTranslation } from '../entrypoints/utils/translationDisplay';
 
 // Mock matchSiteRule for shouldSkipBySiteRules tests
@@ -1033,6 +1033,23 @@ describe('restricted content reveal (user enabled)', () => {
     const modal = document.querySelector('div')!;
     expect(revealRestrictedNodes(document)).toBe(0);
     expect(modal.style.display).toBe('none');
+  });
+
+  it('hides real paywall shells immediately and restores them when disabled', () => {
+    document.body.innerHTML = `
+      <aside class="PaywallModalWrapper-itMFEN paywall-modal paywall-modal--paywall">Subscribe</aside>
+      <div class="PaywallBarWrapper-gFBZnd paywall-bar">Subscribe</div>
+      <aside class="PaywallInlineBarrierWrapper-bnHkma paywall-inline-barrier">Subscribe</aside>
+      <article><p class="paywall">Delivered article paragraph text.</p></article>
+    `;
+    expect(hidePaywallShells(document)).toBe(3);
+    for (const shell of Array.from(document.querySelectorAll('aside, div'))) {
+      expect(shell.getAttribute(PAYWALL_HIDDEN_ATTR)).toBe('true');
+    }
+    expect(document.querySelector('p')!.getAttribute(PAYWALL_HIDDEN_ATTR)).toBeNull();
+
+    clearRestrictedContentReveal(document);
+    expect(document.querySelectorAll(`[${PAYWALL_HIDDEN_ATTR}]`)).toHaveLength(0);
   });
 });
 

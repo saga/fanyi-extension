@@ -248,6 +248,14 @@ export function getStyles(isMobile: boolean): string {
       pointer-events: none !important;
     }
 
+    /* reveal 模式：付费外壳立即隐藏，不必等到翻译开始。 */
+    [data-fanyi-paywall-hidden="true"] {
+      display: none !important;
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
     /* reveal 模式：站点脚本用 class/CSS（而非内联样式）隐藏已交付的正文时强制显示。 */
     [data-fanyi-paywall-body="true"] {
       display: block !important;

@@ -19,6 +19,8 @@ import {
   setRestrictedContentReveal,
   isRestrictedContentRevealEnabled,
   revealRestrictedNodes,
+  hidePaywallShells,
+  clearRestrictedContentReveal,
 } from './utils/blockExtractor';
 import { prepareDocument } from './utils/contentHelper';
 import { getStyles } from './content/styles';
@@ -97,7 +99,10 @@ export default defineContentScript({
       revealScheduled = true;
       requestAnimationFrame(() => {
         revealScheduled = false;
-        if (isRestrictedContentRevealEnabled()) revealRestrictedNodes(document);
+        if (isRestrictedContentRevealEnabled()) {
+          revealRestrictedNodes(document);
+          hidePaywallShells(document);
+        }
       });
     };
     const revealObserver = new MutationObserver(scheduleReveal);
@@ -116,7 +121,14 @@ export default defineContentScript({
     void getConfig()
       .then((config) => {
         syncHighlightMode(config.highlightModeEnabled);
-        setRestrictedContentReveal(config.revealRestrictedContent !== false);
+        const reveal = config.revealRestrictedContent !== false;
+        setRestrictedContentReveal(reveal);
+        if (reveal) {
+          revealRestrictedNodes(document);
+          hidePaywallShells(document);
+        } else {
+          clearRestrictedContentReveal(document);
+        }
       })
       .catch(() => undefined);
     // background 的 tabs.sendMessage 在 service worker 休眠/页面刚注入时会丢失。
@@ -131,7 +143,14 @@ export default defineContentScript({
       };
       if (typeof next.highlightModeEnabled === 'boolean') syncHighlightMode(next.highlightModeEnabled);
       if (typeof next.revealRestrictedContent === 'boolean') {
-        setRestrictedContentReveal(next.revealRestrictedContent);
+        const reveal = next.revealRestrictedContent;
+        setRestrictedContentReveal(reveal);
+        if (reveal) {
+          revealRestrictedNodes(document);
+          hidePaywallShells(document);
+        } else {
+          clearRestrictedContentReveal(document);
+        }
       }
     });
 
@@ -283,7 +302,14 @@ export default defineContentScript({
       // 显式同步 reveal 开关，避免用户快速点击时异步初始化尚未完成。
       try {
         const config = await getConfig();
-        setRestrictedContentReveal(config.revealRestrictedContent !== false);
+        const reveal = config.revealRestrictedContent !== false;
+        setRestrictedContentReveal(reveal);
+        if (reveal) {
+          revealRestrictedNodes(document);
+          hidePaywallShells(document);
+        } else {
+          clearRestrictedContentReveal(document);
+        }
       } catch {
         // 读取配置失败时沿用当前开关状态，不阻塞翻译。
       }

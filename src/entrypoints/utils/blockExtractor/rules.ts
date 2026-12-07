@@ -881,6 +881,42 @@ export function revealRestrictedNodes(root: Document | Element): number {
   return changed;
 }
 
+/** reveal 模式下由本扩展给付费外壳加的隐藏标记（与 overlay hider 的标记分开）。 */
+export const PAYWALL_HIDDEN_ATTR = 'data-fanyi-paywall-hidden';
+
+/**
+ * 隐藏付费 UI 外壳。内容脚本启动/开关打开时调用，不必等到翻译开始。
+ */
+export function hidePaywallShells(root: Document | Element): number {
+  if (!revealRestrictedContentEnabled) return 0;
+  const doc = root instanceof Document ? root : root.ownerDocument;
+  if (!doc) return 0;
+  const scope: Element = root instanceof Document ? (doc.body || doc.documentElement) : root;
+  let changed = 0;
+  const candidates = Array.from(scope.querySelectorAll('[class*="paywall"], [id*="paywall"]'));
+  for (const el of candidates) {
+    if (!isPaywallUiElement(el)) continue;
+    if (!el.hasAttribute(PAYWALL_HIDDEN_ATTR)) {
+      el.setAttribute(PAYWALL_HIDDEN_ATTR, 'true');
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+/** 关闭 reveal 时撤销本扩展添加的显示/隐藏标记。 */
+export function clearRestrictedContentReveal(root: Document | Element): void {
+  const doc = root instanceof Document ? root : root.ownerDocument;
+  if (!doc) return;
+  const scope: Element = root instanceof Document ? (doc.body || doc.documentElement) : root;
+  for (const el of Array.from(scope.querySelectorAll(
+    `[${PAYWALL_HIDDEN_ATTR}], [data-fanyi-paywall-body]`,
+  ))) {
+    el.removeAttribute(PAYWALL_HIDDEN_ATTR);
+    el.removeAttribute('data-fanyi-paywall-body');
+  }
+}
+
 /**
  * 判断节点是否为订阅/付费访问门禁。该判断只用于避免扩展隐藏门禁或从
  * 页面数据岛读取受限正文，不会尝试改变网站的访问状态。

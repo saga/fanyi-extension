@@ -179,6 +179,8 @@ export {
   isRestrictedContentRevealEnabled,
   isPaywallUiElement,
   revealRestrictedNodes,
+  hidePaywallShells,
+  clearRestrictedContentReveal,
 } from './rules';
 
 import { logger } from '../../../utils/logger';
