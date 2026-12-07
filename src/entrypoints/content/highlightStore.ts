@@ -43,6 +43,28 @@ export interface HighlightListItem {
   inDom: boolean;
 }
 
+/** Collapse whitespace so a saved highlight can be compared with current DOM text. */
+export function normalizeHighlightText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 恢复前/后的内容一致性校验。只比对规范化后的文本，不比对 DOM 结构：
+ * 页面结构轻微变化但文字一致时仍可恢复；文字变了则拒绝标到错误位置。
+ */
+export function highlightTextMatches(
+  doms: ArrayLike<{ textContent: string | null }>,
+  expected: string,
+): boolean {
+  const wanted = normalizeHighlightText(expected);
+  if (!wanted || doms.length === 0) return false;
+  let actual = '';
+  for (let index = 0; index < doms.length; index += 1) {
+    actual += doms[index]?.textContent ?? '';
+  }
+  return normalizeHighlightText(actual) === wanted;
+}
+
 /** Clip stored text for sidepanel display; the full text is never sent to the UI. */
 export function toHighlightListItem(
   record: PersistedHighlightSource,

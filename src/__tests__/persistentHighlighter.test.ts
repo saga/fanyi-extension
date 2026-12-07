@@ -10,6 +10,8 @@ import {
   normalizePersistedHighlight,
   toHighlightListItem,
   HIGHLIGHT_LIST_TEXT_LIMIT,
+  highlightTextMatches,
+  normalizeHighlightText,
   type HighlightStorageArea,
   type PersistedHighlightSource,
 } from '../entrypoints/content/highlightStore';
@@ -59,6 +61,19 @@ describe('extension context invalidation', () => {
     expect(isExtensionContextInvalidated(new Error('Failed to fetch'))).toBe(false);
     expect(isExtensionContextInvalidated(null)).toBe(false);
     expect(isExtensionContextInvalidated({ message: 'Extension context invalidated.' })).toBe(false);
+  });
+});
+
+describe('highlight content consistency', () => {
+  it('normalizes whitespace before comparing restored text', () => {
+    expect(normalizeHighlightText('  a\n  b\t c ')).toBe('a b c');
+    expect(highlightTextMatches([{ textContent: 'a\n b  c' }], 'a b c')).toBe(true);
+  });
+
+  it('rejects highlights whose DOM text no longer matches the saved text', () => {
+    expect(highlightTextMatches([{ textContent: 'different text' }], 'a b c')).toBe(false);
+    expect(highlightTextMatches([], 'a b c')).toBe(false);
+    expect(highlightTextMatches([{ textContent: 'a b c' }], '')).toBe(false);
   });
 });
 

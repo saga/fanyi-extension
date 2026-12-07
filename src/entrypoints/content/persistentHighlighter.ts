@@ -4,6 +4,7 @@ import { logger } from '@/utils/logger';
 import {
   createHighlightRepository,
   createHighlightStorageKey,
+  highlightTextMatches,
   isExtensionContextInvalidated,
   toHighlightListItem,
   type HighlightListItem,
@@ -97,11 +98,25 @@ function sourceToRecord(source: unknown): PersistedHighlightSource | null {
   };
 }
 
-function restoreOne(highlighter: Highlighter, record: PersistedHighlightSource): boolean {
+function restoreOne(
+  highlighter: Highlighter,
+  record: PersistedHighlightSource,
+  discardStale: (id: string) => void,
+): boolean {
   try {
-    if (highlighter.getDoms(record.id).length > 0) return true;
+    const existing = highlighter.getDoms(record.id);
+    if (existing.length > 0) {
+      if (highlightTextMatches(existing, record.text)) return true;
+      discardStale(record.id);
+    }
     highlighter.fromStore(record.startMeta, record.endMeta, record.text, record.id, record.extra);
-    return highlighter.getDoms(record.id).length > 0;
+    const doms = highlighter.getDoms(record.id);
+    if (doms.length === 0) return false;
+    if (!highlightTextMatches(doms, record.text)) {
+      discardStale(record.id);
+      return false;
+    }
+    return true;
   } catch (error) {
     logger.debug('[Highlighter] A saved highlight could not be restored yet:', error);
     return false;
@@ -131,6 +146,20 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
   // This page's highlight records, mirrored from the active highlighter's events.
   // Kept at controller scope so list()/remove() can serve the sidepanel manager.
   const pageRecords = new Map<string, PersistedHighlightSource>();
+
+  /** 内容已变化的历史高亮不重新绘制；保留存储记录，侧栏会以 inDom=false 显示。 */
+  function removeStaleHighlight(highlighter: Highlighter, id: string): void {
+    const previous = suppressEvents;
+    suppressEvents = true;
+    try {
+      highlighter.remove(id);
+      logger.debug('[Highlighter] 跳过内容已变化的历史高亮。', id);
+    } catch {
+      /* 包装已不存在，无需处理 */
+    } finally {
+      suppressEvents = previous;
+    }
+  }
 
   function stopRestoreRetry(): void {
     restoreObserver?.disconnect();
@@ -202,7 +231,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
     let attempts = 0;
     const retry = () => {
       for (const [id, record] of pending) {
-        if (restoreOne(target, record)) pending.delete(id);
+        if (restoreOne(target, record, (staleId) => removeStaleHighlight(target, staleId))) pending.delete(id);
       }
       if (pending.size === 0 || attempts >= RESTORE_RETRY_LIMIT) {
         stopRestoreRetry();
@@ -466,7 +495,7 @@ export function createPersistentHighlighter(): PersistentHighlighterController {
 
     let restoredCount = 0;
     for (const record of saved) {
-      if (restoreOne(highlighter, record)) restoredCount += 1;
+      if (restoreOne(highlighter, record, (id) => removeStaleHighlight(highlighter, id))) restoredCount += 1;
     }
     restoreWithRetry(highlighter, saved.filter((record) => highlighter.getDoms(record.id).length === 0));
     logger.debug('[Highlighter] 已启动本页高亮。', { restored: restoredCount, saved: saved.length });
