@@ -13,7 +13,7 @@ vi.mock('@wxt-dev/storage', () => {
   };
 });
 
-import { getConfig, setConfig, resetConfig, hasApiKey, DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES } from '../entrypoints/utils/config';
+import { getConfig, setConfig, resetConfig, DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES } from '../entrypoints/utils/config';
 import type { Config } from '../entrypoints/utils/config';
 
 const defaultConfig: Config = {
@@ -274,24 +274,6 @@ describe('config', () => {
     });
   });
 
-  describe('hasApiKey', () => {
-    it('returns false when no API key is set', async () => {
-      const result = await hasApiKey();
-      expect(result).toBe(false);
-    });
-
-    it('returns false when API key is empty string', async () => {
-      store['local:config'] = { deepseekApiKey: '' };
-      const result = await hasApiKey();
-      expect(result).toBe(false);
-    });
-
-    it('returns true when API key is set', async () => {
-      store['local:config'] = { deepseekApiKey: 'sk-abc123' };
-      const result = await hasApiKey();
-      expect(result).toBe(true);
-    });
-  });
 });
 
 describe('CodeBuddy context-window configuration', () => {
