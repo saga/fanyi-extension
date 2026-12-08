@@ -4,6 +4,7 @@ import { applyBlockTranslation } from '../utils/translationDisplay';
 import type { TextBlock } from '../utils/blockExtractor';
 import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import type { Config } from '../utils/config';
+import type { TranslationState } from './translationTypes';
 
 import { logger } from '../../utils/logger';
 import { createTranslationRunId, recordTranslationDiagnostic } from '../../utils/translationDiagnostics';
@@ -422,6 +423,7 @@ export function applyServerTranslatedHtml(
   translatedHtml: string,
   blocks: TextBlock[],
   nodeMap: Map<string, Node>,
+  state?: TranslationState,
 ): ServerApplyResult {
   const parser = new DOMParser();
   // 服务端返回的 HTML 可能包含 <base href="...">，用于相对路径解析。
@@ -461,6 +463,11 @@ export function applyServerTranslatedHtml(
     if (node instanceof HTMLElement) {
       applyBlockTranslation(node, translatedText);
       translatedIds.add(block.id);
+      // Same bookkeeping as the direct-translation path: without this, the
+      // scroll/mutation observer cannot restore translations when a reader
+      // re-renders its DOM (e.g. z-library epub pagination).
+      state?.translatedTexts.set(block.id, translatedText);
+      state?.translatedBlocks.add(block.id);
     }
   }
 
@@ -644,6 +651,7 @@ export async function translateViaServer(
   blocks: TextBlock[],
   nodeMap: Map<string, Node>,
   clientRunId = createTranslationRunId(),
+  state?: TranslationState,
 ): Promise<ServerApplyResult> {
   assertUniqueBlockIds(blocks, 'translateViaServer');
   const runStartedAt = Date.now();
@@ -780,7 +788,7 @@ export async function translateViaServer(
   const applyStartedAt = Date.now();
   let applied: ServerApplyResult;
   try {
-    applied = applyServerTranslatedHtml(translatedHtml, blocks, nodeMap);
+    applied = applyServerTranslatedHtml(translatedHtml, blocks, nodeMap, state);
   } catch (error) {
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'apply-html', status: 'failed', durationMs: Date.now() - applyStartedAt, details: { errorType: error instanceof Error ? error.name : 'unknown' } });
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { errorType: 'apply-html-failed' } });

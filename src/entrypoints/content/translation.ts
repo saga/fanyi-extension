@@ -415,7 +415,7 @@ async function handleFullTranslation(
     if (cachedHtml) {
       showStatus('正在应用服务端缓存...', 'loading');
       const applyStartedAt = Date.now();
-      applyResult = applyServerTranslatedHtml(cachedHtml, blocks, nodeMap);
+      applyResult = applyServerTranslatedHtml(cachedHtml, blocks, nodeMap, state);
       void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'apply-cache', status: 'completed', durationMs: Date.now() - applyStartedAt, details: { translatedBlocks: applyResult.translatedIds.size, mismatchedBlocks: applyResult.mismatched } });
       // 缓存里的 id→元素映射已过期（页面结构变了）：这些块被跳过，而不是把别的段落
       // 的译文贴上去。这里**不**自动整页重译 —— 单个块原地改文案（「142 Likes」→
@@ -430,7 +430,7 @@ async function handleFullTranslation(
       showStatus('正在发送到服务端翻译...', 'loading');
       // 服务端翻译失败直接抛错（由 start() 的 catch 展示给用户），不再降级到本地翻译，
       // 避免静默切换翻译通道导致用户困惑、且本地翻译同样会失败却更慢。
-      applyResult = await translateViaServer(config, blocks, nodeMap, clientRunId);
+      applyResult = await translateViaServer(config, blocks, nodeMap, clientRunId, state);
     }
     const translatedIds = applyResult.translatedIds;
 
@@ -460,7 +460,15 @@ async function handleFullTranslation(
     if (document.body) {
       document.body.dataset.fanyiTranslated = 'true';
     }
-    return { translated: true, observer: null };
+
+    // Reader pages (e.g. z-library epub) re-render/paginate after translation.
+    // Keep the scroll/mutation watcher alive so wiped translations are restored.
+    // Do NOT translate newly discovered blocks here: that would silently switch
+    // from the user-selected server route to the direct-chunk route.
+    const observer = setupDynamicContentObserver(state, config.promptStyle, {
+      translateNewBlocks: false,
+    });
+    return { translated: true, observer };
   }
 
   // Literary mode uses book/entity memory, not a generic term glossary. Automatically extracted

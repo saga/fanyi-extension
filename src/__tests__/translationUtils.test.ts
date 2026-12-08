@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { TextBlock } from '../entrypoints/utils/blockExtractor';
 import type { TranslationState } from '../entrypoints/content/translationTypes';
 
-vi.mock('webextension-polyfill', () => ({ default: {} }));
+vi.mock('webextension-polyfill', () => ({
+  default: { runtime: { sendMessage: vi.fn() } },
+}));
 vi.mock('../entrypoints/content/statusOverlay', () => ({
   showStatus: vi.fn(),
   hideStatus: vi.fn(),
@@ -209,6 +211,31 @@ describe('translationUtils', () => {
 
     expect(showStatus).not.toHaveBeenCalled();
     expect(document.body.dataset.fanyiTranslated).toBeUndefined();
+  });
+
+  it('server-mode dynamic observer only reapplies translations, never switches to direct chunk API', async () => {
+    const browser = (await import('webextension-polyfill')).default;
+    const sendMessage = browser.runtime.sendMessage as ReturnType<typeof vi.fn>;
+    sendMessage.mockClear();
+
+    const state: TranslationState = {
+      originalTexts: new Map([['b1', 'PART ONE']]),
+      translatedBlocks: new Set(['b1']),
+      translatedTexts: new Map([['b1', '第一部']]),
+    };
+    const observer = mod.setupDynamicContentObserver(state, undefined, {
+      translateNewBlocks: false,
+    });
+
+    const fresh = document.createElement('p');
+    fresh.textContent = 'PART ONE';
+    document.body.appendChild(fresh);
+    // Observer debounce is 1500ms.
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(fresh.textContent).toContain('第一部');
+    observer.destroy();
   });
 
 });

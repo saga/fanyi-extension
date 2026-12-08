@@ -176,9 +176,17 @@ export function toggleTranslation(): void {
 export function setupDynamicContentObserver(
   state: TranslationState,
   promptStyle?: PromptStyle,
+  options: { translateNewBlocks?: boolean } = {},
 ): DOMObserverManager {
+  // Server-mode translations must stay on the server route; only reapply
+  // translations that reader pagination wiped from the DOM.
+  const translateNewBlocks = options.translateNewBlocks !== false;
   const observer = new DOMObserverManager(
     async (newBlocks: TextBlock[]) => {
+      if (!translateNewBlocks) {
+        reapplyLostTranslations(state);
+        return;
+      }
       const config = await getConfig();
       for (const block of newBlocks) {
         if (!block.text || block.text.length <= 10) continue;

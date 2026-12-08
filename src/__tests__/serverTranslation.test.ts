@@ -8,6 +8,7 @@ import {
 } from '../entrypoints/content/serverTranslation';
 import type { Config } from '../entrypoints/utils/config';
 import type { TextBlock } from '../entrypoints/utils/blockExtractor';
+import type { TranslationState } from '../entrypoints/content/translationTypes';
 
 const diagnosticStorage = vi.hoisted(() => {
   const state = { rows: [] as unknown[] };
@@ -657,6 +658,31 @@ describe('applyServerTranslatedHtml', () => {
     expect(result.translatedIds.has('b2')).toBe(true);
     expect(applyBlockTranslation).toHaveBeenCalledWith(nodeMap.get('b1'), '你好世界');
     expect(applyBlockTranslation).toHaveBeenCalledWith(nodeMap.get('b2'), '这是一个测试段落。');
+  });
+
+  it('records server translations in shared state so reader re-renders can restore them', () => {
+    const translatedHtml = `
+      <html><body><article>
+        <p data-fanyi-block-id="b1" class="fanyi-translated">
+          <span class="fanyi-original">PART ONE</span>
+          <span class="fanyi-translation">第一部</span>
+        </p>
+      </article></body></html>
+    `;
+    const blocks: TextBlock[] = [
+      { id: 'b1', xpath: '/html/body/article/p', tag: 'p', text: 'PART ONE' },
+    ];
+    const nodeMap = new Map<string, Node>([['b1', document.querySelector('p')!]]);
+    const state: TranslationState = {
+      originalTexts: new Map([['b1', 'PART ONE']]),
+      translatedBlocks: new Set(),
+      translatedTexts: new Map(),
+    };
+
+    applyServerTranslatedHtml(translatedHtml, blocks, nodeMap, state);
+
+    expect(state.translatedTexts.get('b1')).toBe('第一部');
+    expect(state.translatedBlocks.has('b1')).toBe(true);
   });
 
 
