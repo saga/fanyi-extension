@@ -727,13 +727,15 @@ h2 {
 /* 次要操作：文学 / 恢复 / 清除缓存 — 矮小、低视觉权重，排在主操作下方 */
 .actions-minor {
   display: flex;
-  gap: 4px;
-  justify-content: flex-end;
+  gap: 8px;
+  justify-content: space-between;
   margin-top: 2px;
 }
 
 .actions-minor button {
-  padding: 2px 8px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 2px 5px;
   border: 1px solid transparent;
   background: transparent;
   color: #888;
