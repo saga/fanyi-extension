@@ -45,7 +45,7 @@ import type {
   SetHighlightModeResponse,
   PageContext,
 } from '../types/messages';
-import { isPdfDownloadUrl, isPdfUrl } from './utils/pdfSource';
+import { isPdfDownloadUrl, isPdfUrl, pdfRawUrlFromFilePage } from './utils/pdfSource';
 import { MAX_CSS_SHEET_BYTES } from './utils/cssSnapshotLimits';
 import { buildChatSystem, chatStream, type ChatMessage } from './service/chat';
 import { validateChatApiSettings } from './service/chatApi';
@@ -659,6 +659,14 @@ export default defineBackground({
               if (uuid) retryUrl.searchParams.set('uuid', decodeURIComponent(uuid));
               canRetry = true;
             }
+          } else {
+            // GitHub/GitLab-style `/blob/...pdf` file pages are HTML; request
+            // the raw file route so pdf.js receives bytes, not the viewer page.
+            const rawUrl = pdfRawUrlFromFilePage(url.href);
+            if (rawUrl) {
+              retryUrl.href = rawUrl;
+              canRetry = true;
+            }
           }
 
           if (!canRetry) {
@@ -670,6 +678,10 @@ export default defineBackground({
             credentials: 'include',
             redirect: 'follow',
           });
+          if (/text\/html/i.test(response.headers.get('content-type') || '')) {
+            sendResponse({ success: false, error: 'PDF download returned an HTML page instead of the file' });
+            return;
+          }
         }
         const declared = Number(response.headers.get('content-length') || 0);
         if (declared > MAX_PDF_BYTES) {

@@ -72,6 +72,25 @@ export function isPdfDownloadUrl(value: string): boolean {
 }
 
 /**
+ * Code-hosting file pages (GitHub/GitLab/Gitea `/blob/<ref>/<path>.pdf`) serve
+ * an HTML viewer even though the URL looks like a PDF. Rewrite the file-page
+ * route to its raw-bytes route. This is a path-shape rule, not a host allowlist;
+ * callers must only use it after the original fetch returned HTML and must
+ * validate the retried response.
+ */
+export function pdfRawUrlFromFilePage(value: string): string | null {
+  const url = absoluteUrl(value, 'https://invalid.local/');
+  if (!url) return null;
+  const parsed = new URL(url);
+  const rawPath = parsed.pathname.replace(/\/blob(?=\/)/i, '/raw');
+  if (rawPath === parsed.pathname) return null;
+  parsed.pathname = rawPath;
+  parsed.search = '';
+  parsed.hash = '';
+  return isPdfUrl(parsed.href) ? parsed.href : null;
+}
+
+/**
  * A document-viewer shell is an HTML page whose own title is a PDF filename
  * and which embeds a viewer iframe (Google Drive `/file/d/<id>/view`, hosted
  * readers, etc.). Its visible DOM is toolbar chrome, not article text.

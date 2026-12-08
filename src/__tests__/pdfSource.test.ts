@@ -6,6 +6,7 @@ import {
   isPdfDownloadUrl,
   isPdfUrl,
   isPdfViewerShell,
+  pdfRawUrlFromFilePage,
 } from '../entrypoints/utils/pdfSource';
 
 // Vitest runs with the repo as cwd.
@@ -50,6 +51,25 @@ describe('isPdfDownloadUrl', () => {
   it('rejects viewer HTML and ordinary pages', () => {
     expect(isPdfDownloadUrl('https://drive.google.com/file/d/abc123/view')).toBe(false);
     expect(isPdfDownloadUrl('https://example.com/article')).toBe(false);
+  });
+});
+
+describe('pdfRawUrlFromFilePage', () => {
+  it('rewrites code-host blob pages to the raw file route', () => {
+    expect(pdfRawUrlFromFilePage(
+      'https://github.com/hehonghui/awesome-english-ebooks/blob/master/02_new_yorker/2026.12.07/new_yorker.2026.12.07.pdf',
+    )).toBe(
+      'https://github.com/hehonghui/awesome-english-ebooks/raw/master/02_new_yorker/2026.12.07/new_yorker.2026.12.07.pdf',
+    );
+    expect(pdfRawUrlFromFilePage(
+      'https://gitlab.com/group/repo/-/blob/main/paper.pdf?ref_type=heads',
+    )).toBe('https://gitlab.com/group/repo/-/raw/main/paper.pdf');
+  });
+
+  it('ignores non-file-page routes and non-PDF paths', () => {
+    expect(pdfRawUrlFromFilePage('https://github.com/o/r/tree/main')).toBeNull();
+    expect(pdfRawUrlFromFilePage('https://example.com/blob/main/report.html')).toBeNull();
+    expect(pdfRawUrlFromFilePage('not a url')).toBeNull();
   });
 });
 
@@ -210,5 +230,14 @@ describe('PDF routing has no site hardcode', () => {
     expect(background).toContain('!isPdfDownloadUrl(message.url)');
     expect(background).toContain("retryUrl.searchParams.set('dl', '1')");
     expect(translation).toContain('tryOpenPdfReaderForViewerShell()');
+  });
+
+  it('retries HTML file pages via the raw route and rejects a second HTML response', () => {
+    const background = fs.readFileSync(
+      path.join(repoRoot, 'src/entrypoints/background.ts'),
+      'utf-8',
+    );
+    expect(background).toContain('pdfRawUrlFromFilePage(url.href)');
+    expect(background.match(/text\\\/html/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });
