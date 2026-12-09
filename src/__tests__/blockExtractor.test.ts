@@ -1153,6 +1153,28 @@ describe('extractBlocks - paragraphs declared via data-as="p" (Mintlify docs)', 
     expect(isParagraphLikeElement(bare)).toBe(false);
   });
 
+  it('treats a read-only Slate paragraph with nested inline spans as one block', () => {
+    setupHTML(`
+      <div class="slate-editor" translate="no" contenteditable="false">
+        <div class="slate-p" data-slate-node="element" data-block-id="s2dWSrTJGe">
+          <span data-slate-node="text"><span data-slate-leaf="true"><strong>Ground the input</strong></span></span>
+          <span data-slate-node="text"><span data-slate-leaf="true"> (fewer errors written):</span></span>
+        </div>
+      </div>
+    `);
+
+    const blocks = extractBlocks(document);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.tag).toBe('div');
+    expect(blocks[0]!.text.replace(/\s+/g, ' ').trim()).toBe(
+      'Ground the input (fewer errors written):',
+    );
+
+    // Extraction must mark the Slate paragraph itself so server HTML can map back to it.
+    const para = document.querySelector('.slate-p') as HTMLElement;
+    expect(para.dataset.fanyiBlockId).toBe(blocks[0]!.id);
+  });
+
   it('round-trips extraction → apply without destroying the paragraph inline link', () => {
     setupHTML(`
       <main>

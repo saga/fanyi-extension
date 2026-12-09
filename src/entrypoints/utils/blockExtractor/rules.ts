@@ -425,6 +425,11 @@ const PARAGRAPH_LIKE_CLASS_PATTERNS: readonly string[] = [
   // 这些 div 内部可能混有 <span> 和包裹 <a> 的 inline div，walker 会把它当成容器跳过，
   // 导致一段正文被拆成多个 inline 块。把它们识别为段落类容器后可整体抓取。
   'public-draftstyledefault-block',
+  // AWS Builder Center 等站点用 Slate 渲染只读正文：段落是 <div class="slate-p">
+  // 且文本全部落在嵌套 <span data-slate-node="text"> 中。它不是 <p>，又没有任何
+  // 直接文本子节点，walker 的 acceptNode 会接受、grabNode 却因 hasDirectText=false
+  // 拒绝，导致整个段落漏译。按段落类容器处理后可整体抓取，内部 inline 不再拆碎。
+  'slate-p',
 ];
 
 /**
