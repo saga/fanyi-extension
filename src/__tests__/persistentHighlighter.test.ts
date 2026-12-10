@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type Highlighter from 'web-highlighter';
 import {
   createHighlightRepository,
@@ -17,9 +17,35 @@ import {
   type HighlightStorageArea,
   type PersistedHighlightSource,
 } from '../entrypoints/content/highlightStore';
-import { restoreOne } from '../entrypoints/content/persistentHighlighter';
+import { createPersistentHighlighter, restoreOne } from '../entrypoints/content/persistentHighlighter';
 
-vi.mock('webextension-polyfill', () => ({ default: { storage: { local: {} } } }));
+function selectDomText(textNode: Node, start: number, end: number): void {
+  const range = document.createRange();
+  range.setStart(textNode, start);
+  range.setEnd(textNode, end);
+  const selection = window.getSelection();
+  if (!selection) throw new Error('Selection API unavailable');
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+const controllerStorage = new Map<string, unknown>();
+vi.mock('webextension-polyfill', () => ({
+  default: {
+    storage: {
+      local: {
+        get: vi.fn(async (key: string) => {
+          const value = controllerStorage.get(key);
+          return value === undefined ? {} : { [key]: value };
+        }),
+        set: vi.fn(async (items: Record<string, unknown>) => {
+          for (const [key, value] of Object.entries(items)) controllerStorage.set(key, value);
+        }),
+        remove: vi.fn(async (key: string) => { controllerStorage.delete(key); }),
+      },
+    },
+  },
+}));
 
 function makeHighlight(id = 'highlight-1'): PersistedHighlightSource {
   return {
@@ -239,5 +265,30 @@ describe('persistent highlight storage', () => {
     oversized.text = 'x'.repeat(MAX_HIGHLIGHT_PAGE_BYTES);
     await expect(repository.save(key, [oversized])).rejects.toThrow('超过本地单页存储上限');
     expect(await repository.load(key)).toEqual(existing);
+  });
+});
+
+describe('duplicate highlight prevention', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    controllerStorage.clear();
+  });
+
+  it('does not add a second record for the preserved selection', async () => {
+    document.body.innerHTML = '<p>Organizing research</p>';
+    const controller = createPersistentHighlighter();
+    controller.setEnabled(true);
+    await controller.start();
+
+    selectDomText(document.querySelector('p')!.firstChild!, 0, 10);
+    document.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    document.dispatchEvent(new Event('mouseup', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await controller.list()).toHaveLength(1);
+
+    const added = await controller.highlightSelection('Organizing');
+    expect(added).toBe(false);
+    expect(await controller.list()).toHaveLength(1);
+    controller.dispose();
   });
 });

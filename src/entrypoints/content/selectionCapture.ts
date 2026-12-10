@@ -100,10 +100,12 @@ export function isSelectionRangeUsable(
 }
 
 /**
- * 判断选区是否完全落在某个已有高亮包装节点内。
+ * 判断选区中的文字是否全部已在已有高亮包装节点内。
  *
- * web-highlighter 对「部分重叠已有 wrapper」的选区会抛 replaceChild 错误，
- * 而高亮后我们会保留选区；用户再次划选同一段文字时必须跳过，否则会触发库内部崩溃。
+ * web-highlighter 对「部分重叠已有 wrapper」的选区会抛 replaceChild 错误。
+ * 高亮后我们会保留选区，但恢复的 Range 边界落在 wrapper 外侧
+ * （setStartBefore/setEndAfter），旧的「单个 wrapper 内部」判断会失效，
+ * 导致右键或后续事件对同一段文字重复建高亮。
  */
 export function isSelectionInsideHighlight(
   range: Range | null | undefined,
@@ -111,20 +113,23 @@ export function isSelectionInsideHighlight(
   root: Node,
 ): boolean {
   if (!range || range.collapsed) return false;
-  const start = range.startContainer;
-  const end = range.endContainer;
-  const startEl = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
-  const endEl = end.nodeType === Node.ELEMENT_NODE ? (end as Element) : end.parentElement;
-  if (!startEl || !endEl) return false;
-  const startWrap = startEl.closest(highlightSelector);
-  const endWrap = endEl.closest(highlightSelector);
-  if (!startWrap || startWrap !== endWrap) return false;
-  if (!root.contains(startWrap)) return false;
-  // 选区必须完全被这一个 wrapper 覆盖，不能跨出其边界。
-  const wrapperRange = document.createRange();
-  wrapperRange.selectNodeContents(startWrap);
-  return wrapperRange.compareBoundaryPoints(Range.START_TO_START, range) <= 0
-    && wrapperRange.compareBoundaryPoints(Range.END_TO_END, range) >= 0;
+  const scope = range.commonAncestorContainer;
+  const walkerRoot = scope.nodeType === Node.ELEMENT_NODE
+    ? (scope as Element)
+    : scope.parentElement;
+  if (!walkerRoot || !root.contains(walkerRoot)) return false;
+
+  const walker = document.createTreeWalker(walkerRoot, NodeFilter.SHOW_TEXT);
+  let sawWrappedText = false;
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    if (!range.intersectsNode(node)) continue;
+    if (!(node.textContent || '').trim()) continue;
+    const wrapper = (node as Text).parentElement?.closest(highlightSelector);
+    if (!wrapper || !root.contains(wrapper)) return false;
+    sawWrappedText = true;
+  }
+  return sawWrappedText;
 }
 
 /**

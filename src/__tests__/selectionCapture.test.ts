@@ -90,6 +90,15 @@ describe('web selection capture', () => {
     expect(isSelectionInsideHighlight(outside, '.hl', document)).toBe(false);
   });
 
+  it('detects wrapper-inclusive ranges restored after highlighting', () => {
+    document.body.innerHTML = '<p>aa <span class="hl">bb bb</span> cc</p>';
+    const span = document.querySelector('.hl')!;
+    const wrapperInclusive = document.createRange();
+    wrapperInclusive.setStartBefore(span);
+    wrapperInclusive.setEndAfter(span);
+    expect(isSelectionInsideHighlight(wrapperInclusive, '.hl', document)).toBe(true);
+  });
+
   it('treats Shift+direction keys as selection extension, not completion', () => {
     expect(isKeyboardSelectionKey('ArrowRight')).toBe(true);
     expect(isKeyboardSelectionKey('Home')).toBe(true);
