@@ -1461,7 +1461,7 @@ async function autoAcceptReadyCandidates() {
   const generation = workspaceSourceGeneration;
   const isCurrent = () => isCurrentWorkspaceGeneration(generation);
   const run = activeRun.value;
-  if (!run || !project.value || isRunning.value || Number(run.counts?.candidate || 0) <= 0) return;
+  if (!run || !project.value || isRunning.value || !canAutoAcceptRun(run)) return;
   if (autoAcceptingRunId.value === run.runId) return;
   if (busy.value) {
     // Do not silently drop the only automatic save attempt. A busy manual refresh/edit can

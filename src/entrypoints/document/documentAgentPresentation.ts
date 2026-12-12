@@ -86,13 +86,13 @@ export function agentProgressCopy(input: AgentProgressInput): AgentProgressCopy 
   };
 }
 
-/** 自动保存只对可结算的终态 Run 有意义。 */
+/** 自动保存只对非活跃、且仍有候选的 Run 有意义。 */
 export function canAutoAcceptRun(run: Record<string, any> | null | undefined): boolean {
   if (!run) return false;
   if (Number(run.counts?.candidate || 0) <= 0) return false;
-  // failed / paused 的 Run 里往往还留着 pending 片段，服务端会以 409 拒绝结算；
-  // 那种情况下正确动作是「恢复运行」，不是「重试保存」。
-  return ['awaiting_acceptance', 'partial', 'completed'].includes(String(run.status || ''));
+  // failed / paused 常伴随未完成的 pending 片段。服务端允许采纳已完成的候选，
+  // 但会保留原状态和错误；继续处理剩余片段仍是后续动作。
+  return ['awaiting_acceptance', 'partial', 'completed', 'paused', 'failed'].includes(String(run.status || ''));
 }
 
 /** 质量修复子 Run 由服务端自动调度，不应成为用户打开面板时看到的主 Run。 */
