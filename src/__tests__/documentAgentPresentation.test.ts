@@ -21,3 +21,11 @@ describe('canAutoAcceptRun', () => {
     expect(canAutoAcceptRun(null)).toBe(false);
   });
 });
+
+  it('does not auto-accept candidates when the literary review gate blocked acceptance', () => {
+    expect(canAutoAcceptRun({
+      status: 'awaiting_acceptance',
+      automaticAcceptanceBlocked: true,
+      counts: { candidate: 2 },
+    })).toBe(false);
+  });

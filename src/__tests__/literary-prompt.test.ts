@@ -18,3 +18,11 @@ describe('literary translation prompt', () => {
     expect(prompt).not.toContain('<文学翻译执行方法>');
   });
 });
+
+  it('checks idiom polarity, partitive scope and contextual cultural terms', () => {
+    const prompt = buildStyledSystemContent('en', 'zh', undefined, 'default', 'literary');
+    expect(prompt).toContain('not above doing');
+    expect(prompt).toContain('不能误成“不屑于”');
+    expect(prompt).toContain('part of A and B');
+    expect(prompt).toContain('教会职务、建筑构件');
+  });

@@ -89,6 +89,7 @@ export function agentProgressCopy(input: AgentProgressInput): AgentProgressCopy 
 /** 自动保存只对非活跃、且仍有候选的 Run 有意义。 */
 export function canAutoAcceptRun(run: Record<string, any> | null | undefined): boolean {
   if (!run) return false;
+  if (run.automaticAcceptanceBlocked === true) return false;
   if (Number(run.counts?.candidate || 0) <= 0) return false;
   // failed / paused 常伴随未完成的 pending 片段。服务端允许采纳已完成的候选，
   // 但会保留原状态和错误；继续处理剩余片段仍是后续动作。

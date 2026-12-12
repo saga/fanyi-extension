@@ -157,6 +157,19 @@
             {{ autoAcceptError ? '重试保存' : '立即保存' }}
           </button>
         </div>
+        <div
+          v-else-if="automaticAcceptanceBlocked && !isRunning && Number(activeRun?.counts?.candidate || 0) > 0"
+          class="agent-pending-output"
+          role="alert"
+        >
+          <div>
+            <strong>候选译文已保留，文学审校尚未通过</strong>
+            <p>部分片段的审校超时、覆盖不完整，或仍有未解决的问题。系统不会在恢复时绕过质量检查；查看执行轨迹后，可明确确认是否采纳。</p>
+          </div>
+          <button class="agent-button agent-button-secondary" :disabled="busy" @click="acceptCandidates(undefined, false)">
+            检查后手动采纳
+          </button>
+        </div>
 
         <div v-if="activeRun" class="agent-run-summary">
           <span class="agent-status-dot" :class="'status-' + activeRun.status"></span>
@@ -582,6 +595,7 @@ const progressCopy = computed(() => agentProgressCopy({
 }));
 // 只有可结算的 Run 才显示「保存」区块；failed/paused 里的候选要先把 Run 恢复。
 const autoAcceptable = computed(() => !isRunning.value && canAutoAcceptRun(activeRun.value));
+const automaticAcceptanceBlocked = computed(() => activeRun.value?.automaticAcceptanceBlocked === true);
 const runErrorCopy = computed(() => humanizeAgentError(activeRun.value?.error));
 const runProgressPercent = computed(() => {
   const counts = activeRun.value?.counts;
