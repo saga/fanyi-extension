@@ -190,6 +190,11 @@
               <span class="hint-text">选择服务端翻译使用的 LLM Provider</span>
             </div>
           </div>
+
+          <div class="actions-minor minor-actions-in-group">
+            <button type="button" @click="clearCache" title="清空所有翻译缓存">清除缓存</button>
+            <button type="button" @click="exportDiagnostics" title="导出最近 14 天的脱敏翻译诊断记录">导出诊断</button>
+          </div>
         </div>
       </div>
 
@@ -201,8 +206,6 @@
         <button @click="openDocument" title="翻译文学小说或长文（txt/md/html/srt/vtt/json/pdf/docx/epub）">文学</button>
         <button @click="restoreOriginal" title="恢复原网页">恢复</button>
         <button @click="saveOriginal" title="保存原始 HTML 到服务端（不翻译）">保存原文</button>
-        <button @click="clearCache" title="清空所有翻译缓存">清除缓存</button>
-        <button @click="exportDiagnostics" title="导出最近 14 天的脱敏翻译诊断记录">导出诊断</button>
       </div>
       <span v-if="diagnosticExportMessage" class="hint-text" role="status">{{ diagnosticExportMessage }}</span>
       <span v-if="cacheClearMessage" class="hint-text" role="status">{{ cacheClearMessage }}</span>
@@ -724,12 +727,16 @@ h2 {
   color: #f56c6c;
 }
 
-/* 次要操作：文学 / 恢复 / 清除缓存 — 矮小、低视觉权重，排在主操作下方 */
+/* 次要操作：矮小、低视觉权重。主操作下方保留文学/恢复/保存原文，其它面板内放维护操作。 */
 .actions-minor {
   display: flex;
   gap: 8px;
   justify-content: space-between;
   margin-top: 2px;
+}
+
+.minor-actions-in-group {
+  margin-top: 0;
 }
 
 .actions-minor button {
