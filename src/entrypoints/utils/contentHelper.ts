@@ -799,6 +799,19 @@ const OVERLAY_CANDIDATE_SELECTOR =
   '[role="dialog"], [role="alertdialog"], ' +
   'iframe[src*="popt.in"], form[action^="http://"]';
 
+const BLOCKING_OVERLAY_MIN_WIDTH_RATIO = 0.35;
+const BLOCKING_OVERLAY_MIN_HEIGHT_RATIO = 0.35;
+const BLOCKING_OVERLAY_MIN_AREA_RATIO = 0.25;
+const BLOCKING_OVERLAY_MIN_Z_INDEX = 100;
+const BLOCKING_OVERLAY_FULLSCREEN_RATIO = 0.85;
+const BLOCKING_OVERLAY_PROBE_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [0.5, 0.5],
+  [0.2, 0.2],
+  [0.8, 0.2],
+  [0.2, 0.8],
+  [0.8, 0.8],
+];
+
 export interface OverlayHider {
   start(): void;
   stop(): void;
@@ -806,8 +819,147 @@ export interface OverlayHider {
 
 export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
   let observer: MutationObserver | null = null;
+  let scanTimer: ReturnType<typeof setTimeout> | null = null;
+  let scrollWatchTimer: ReturnType<typeof setInterval> | null = null;
+  let scrollUnlocked = false;
+  let hiddenOverlaySeen = false;
+  let savedScrollY = 0;
   // 只记录本实例实际添加的标记，stop() 不会删除页面或其他扩展预先设置的标记。
   const markedElements = new Set<HTMLElement>();
+  interface SavedInlineStyle {
+    value: string;
+    priority: string;
+    applied: string;
+  }
+  const savedInlineStyles = new Map<HTMLElement, Map<string, SavedInlineStyle>>();
+
+  function readScrollState() {
+    const html = document.documentElement;
+    const body = document.body;
+    if (!html || !body) return null;
+    let htmlStyle: CSSStyleDeclaration;
+    let bodyStyle: CSSStyleDeclaration;
+    try {
+      htmlStyle = window.getComputedStyle(html);
+      bodyStyle = window.getComputedStyle(body);
+    } catch {
+      return null;
+    }
+    const hiddenOverflow = (value: string) => value === 'hidden' || value === 'clip';
+    return {
+      html,
+      body,
+      htmlStyle,
+      bodyStyle,
+      htmlOverflowLocked: hiddenOverflow(htmlStyle.overflowY),
+      bodyOverflowLocked: hiddenOverflow(bodyStyle.overflowY),
+      htmlPositionLocked: htmlStyle.position === 'fixed',
+      bodyPositionLocked: bodyStyle.position === 'fixed',
+      htmlTouchLocked: htmlStyle.touchAction === 'none',
+      bodyTouchLocked: bodyStyle.touchAction === 'none',
+    };
+  }
+
+  function applyInlineOverride(el: HTMLElement, prop: string, value: string): void {
+    let props = savedInlineStyles.get(el);
+    if (!props) {
+      props = new Map();
+      savedInlineStyles.set(el, props);
+    }
+    if (!props.has(prop)) {
+      props.set(prop, {
+        value: el.style.getPropertyValue(prop),
+        priority: el.style.getPropertyPriority(prop),
+        applied: value,
+      });
+    }
+    el.style.setProperty(prop, value, 'important');
+  }
+
+  function restoreInlineOverrides(): void {
+    for (const [el, props] of savedInlineStyles) {
+      for (const [prop, saved] of props) {
+        const current = el.style.getPropertyValue(prop);
+        const priority = el.style.getPropertyPriority(prop);
+        // 站点自己改过的内联样式不要覆盖，只撤销本实例写入的值。
+        if (current !== saved.applied || priority !== 'important') continue;
+        if (saved.value) el.style.setProperty(prop, saved.value, saved.priority);
+        else el.style.removeProperty(prop);
+      }
+    }
+    savedInlineStyles.clear();
+  }
+
+  /**
+   * 很多弹窗库在打开遮罩时会锁住页面滚动（html/body overflow:hidden 或
+   * body position:fixed）。我们只隐藏遮罩还不够，必须临时恢复滚动，
+   * 否则页面看起来正常但无法上下拖动。停止翻译时移除标记，让站点恢复自己的锁定。
+   *
+   * 注意：有些站点（React/Base UI 等）在弹层插入后的下一帧才通过 useEffect
+   * 写入滚动锁，所以隐藏瞬间可能还检测不到锁；调用方需要持续复查。
+   */
+  function unlockPageScroll(): void {
+    const state = readScrollState();
+    if (!state) return;
+    const overflowLocked = state.htmlOverflowLocked || state.bodyOverflowLocked;
+    const positionLocked = state.htmlPositionLocked || state.bodyPositionLocked;
+    const touchLocked = state.htmlTouchLocked || state.bodyTouchLocked;
+    if (!overflowLocked && !positionLocked && !touchLocked) return;
+
+    const currentScrollY = window.scrollY || document.documentElement?.scrollTop || 0;
+    const fixedTop = [state.bodyStyle, state.htmlStyle]
+      .filter((s) => s.position === 'fixed')
+      .map((s) => Number.parseFloat(s.top || ''))
+      .find((v) => Number.isFinite(v) && v < 0);
+    const targetScrollY =
+      fixedTop !== undefined
+        ? Math.abs(fixedTop)
+        : currentScrollY > 0
+          ? currentScrollY
+          : savedScrollY;
+
+    if (!scrollUnlocked) {
+      state.html.setAttribute('data-fanyi-scroll-unlocked', 'true');
+      scrollUnlocked = true;
+    }
+
+    // 标记 CSS 已经能覆盖绝大多数滚动锁；如果站点用内联 !important
+    // 或更高优先级规则继续锁住滚动，再直接写内联 !important 兜底。
+    const after = readScrollState();
+    if (after) {
+      if (after.htmlOverflowLocked) applyInlineOverride(state.html, 'overflow-y', 'auto');
+      if (after.bodyOverflowLocked) {
+        applyInlineOverride(state.body, 'overflow-x', 'visible');
+        applyInlineOverride(state.body, 'overflow-y', 'visible');
+      }
+      if (after.htmlPositionLocked) applyInlineOverride(state.html, 'position', 'static');
+      if (after.bodyPositionLocked) applyInlineOverride(state.body, 'position', 'static');
+      if (after.htmlTouchLocked) applyInlineOverride(state.html, 'touch-action', 'auto');
+      if (after.bodyTouchLocked) applyInlineOverride(state.body, 'touch-action', 'auto');
+    }
+
+    if (targetScrollY > 0 && Math.abs((window.scrollY || 0) - targetScrollY) > 1) {
+      const restore = () => {
+        try {
+          window.scrollTo(0, targetScrollY);
+        } catch {
+          // jsdom 等无滚动实现的环境，静默忽略
+        }
+      };
+      restore();
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
+    }
+  }
+
+  function startScrollLockWatch(): void {
+    unlockPageScroll();
+    if (scrollWatchTimer !== null) return;
+    // 弹层插入和站点写入滚动锁可能不在同一帧，持续复查直到翻译结束。
+    scrollWatchTimer = setInterval(() => {
+      if (!observer) return;
+      unlockPageScroll();
+    }, 200);
+  }
 
   function isExtensionUi(el: Element): boolean {
     const cls = el.classList;
@@ -816,6 +968,73 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
       if (cls[i]?.startsWith('fanyi-')) return true;
     }
     return false;
+  }
+
+  function getViewportSize(): { width: number; height: number } {
+    return {
+      width: window.innerWidth || document.documentElement?.clientWidth || 0,
+      height: window.innerHeight || document.documentElement?.clientHeight || 0,
+    };
+  }
+
+  /**
+   * 大型阻断式弹层通常没有 modal/popup 类名（例如 Admiral 等第三方
+   * 订阅/反广告拦截弹窗），只能靠布局特征识别：fixed/sticky、高 z-index、
+   * 覆盖大面积视口，并且不包含正文根。
+   */
+  function isLargeBlockingOverlay(el: Element): boolean {
+    if (!(el instanceof HTMLElement)) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'body' || tag === 'html') return false;
+    if (tag === 'video' || tag === 'audio' || tag === 'canvas') return false;
+    if (el.matches('main, article, [role="main"], [role="article"]')) return false;
+    if (isExtensionUi(el)) return false;
+    if (articleRoot && (el === articleRoot || el.contains(articleRoot))) return false;
+    // 整页容器/应用外壳可能很大，但绝不会是弹层；避免误隐藏整页。
+    if (el.querySelector('main, article, [role="main"], [role="article"]')) return false;
+    if (isAccessGateElement(el)) return false;
+
+    let style: CSSStyleDeclaration;
+    try {
+      style = window.getComputedStyle(el);
+    } catch {
+      return false;
+    }
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const opacity = Number.parseFloat(style.opacity || '1');
+    if (Number.isFinite(opacity) && opacity <= 0.01) return false;
+    if (style.position !== 'fixed' && style.position !== 'sticky') return false;
+
+    const rect = el.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    const viewport = getViewportSize();
+    if (viewport.width <= 0 || viewport.height <= 0) return false;
+    const widthRatio = rect.width / viewport.width;
+    const heightRatio = rect.height / viewport.height;
+    if (
+      widthRatio < BLOCKING_OVERLAY_MIN_WIDTH_RATIO ||
+      heightRatio < BLOCKING_OVERLAY_MIN_HEIGHT_RATIO ||
+      widthRatio * heightRatio < BLOCKING_OVERLAY_MIN_AREA_RATIO
+    ) {
+      return false;
+    }
+
+    const zIndex = Number.parseInt(style.zIndex || '', 10);
+    const role = el.getAttribute('role') || '';
+    const classId = ((el.getAttribute('class') || '') + ' ' + (el.getAttribute('id') || '')).toLowerCase();
+    const modalLike =
+      role === 'dialog' ||
+      role === 'alertdialog' ||
+      el.getAttribute('aria-modal') === 'true' ||
+      /(?:modal|popup|overlay|dialog|admiral|admrl|engage|consent|subscribe|paywall|interstitial)/.test(classId);
+    const elevated = Number.isFinite(zIndex) && zIndex >= BLOCKING_OVERLAY_MIN_Z_INDEX;
+    const fullscreen = widthRatio >= BLOCKING_OVERLAY_FULLSCREEN_RATIO && heightRatio >= BLOCKING_OVERLAY_FULLSCREEN_RATIO;
+    const hasContent = modalLike || fullscreen || (el.textContent || '').trim().length > 0 ||
+      el.querySelector('iframe, [role="dialog"], button') !== null;
+    if (!modalLike && !elevated && !(fullscreen && hasContent)) return false;
+    if (['nav', 'header', 'footer'].includes(tag) && !modalLike) return false;
+    if (!modalLike && el.querySelector('video, audio') !== null) return false;
+    return true;
   }
 
   function hideIfOverlay(el: Element): void {
@@ -828,15 +1047,79 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
     // 整页容器 → 白屏。动态注入的弹层（Poptins 等）通常是 body 的直接子节点，
     // 不会命中所指的祖先，因此这条保护不会误伤真正的弹层。
     if (articleRoot && el !== articleRoot && el.contains(articleRoot)) return;
-    if (isOverlayElement(el)) {
+    if (isOverlayElement(el) || isLargeBlockingOverlay(el)) {
       el.setAttribute('data-fanyi-remove', 'true');
       markedElements.add(el);
+      if (!hiddenOverlaySeen) {
+        hiddenOverlaySeen = true;
+        savedScrollY = window.scrollY || document.documentElement?.scrollTop || 0;
+      }
+      startScrollLockWatch();
     }
+  }
+
+  function findBlockingOverlayCandidates(): Element[] {
+    const found = new Set<Element>();
+    try {
+      for (const el of Array.from(document.querySelectorAll(OVERLAY_CANDIDATE_SELECTOR))) {
+        found.add(el);
+      }
+      for (const frame of Array.from(document.querySelectorAll('iframe'))) {
+        if (isLargeBlockingOverlay(frame)) found.add(frame);
+      }
+      for (const child of Array.from(document.body?.children || [])) {
+        if (isLargeBlockingOverlay(child)) found.add(child);
+      }
+    } catch {
+      // jsdom 等无 layout 环境，静默忽略
+    }
+
+    // 弹层不一定挂在 body 直接子节点下，也不一定有语义类名。
+    // 从视口几个采样点取最上层元素并向上查找 fixed/sticky 遮罩。
+    if (typeof document.elementsFromPoint === 'function') {
+      const viewport = getViewportSize();
+      if (viewport.width > 0 && viewport.height > 0) {
+        for (const [xRatio, yRatio] of BLOCKING_OVERLAY_PROBE_POINTS) {
+          let stack: Element[] = [];
+          try {
+            stack = document.elementsFromPoint(viewport.width * xRatio, viewport.height * yRatio);
+          } catch {
+            stack = [];
+          }
+          for (const hit of stack) {
+            let current: Element | null = hit;
+            while (current && current !== document.body && current !== document.documentElement) {
+              if (isLargeBlockingOverlay(current)) found.add(current);
+              current = current.parentElement;
+            }
+          }
+        }
+      }
+    }
+    return Array.from(found);
+  }
+
+  function scanBlockingOverlays(): void {
+    for (const el of findBlockingOverlayCandidates()) {
+      hideIfOverlay(el);
+    }
+  }
+
+  function scheduleBlockingOverlayScan(): void {
+    if (scanTimer !== null) return;
+    scanTimer = setTimeout(() => {
+      scanTimer = null;
+      if (observer) scanBlockingOverlays();
+    }, 60);
   }
 
   function sweep(node: Node): void {
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as Element;
+    // 新增节点本身可能是无类名的大型弹层；先检查根节点，再按选择器扫子树。
+    if (['DIV', 'SECTION', 'ASIDE', 'DIALOG', 'IFRAME'].includes(el.tagName)) {
+      hideIfOverlay(el);
+    }
     if (typeof el.matches === 'function' && el.matches(OVERLAY_CANDIDATE_SELECTOR)) {
       hideIfOverlay(el);
     }
@@ -851,24 +1134,27 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
     start() {
       if (observer) return;
       // 启动时扫描已存在的候选弹层，随后再监听本次翻译期间新增的节点。
-      try {
-        for (const el of Array.from(
-          document.querySelectorAll(OVERLAY_CANDIDATE_SELECTOR),
-        )) {
-          hideIfOverlay(el);
-        }
-      } catch {
-        // jsdom 等无 layout 环境，静默忽略
-      }
+      scanBlockingOverlays();
       observer = new MutationObserver((mutations) => {
+        let hasAddedNodes = false;
         for (const m of mutations) {
           if (m.type !== 'childList') continue;
+          if (m.addedNodes.length > 0) hasAddedNodes = true;
           m.addedNodes.forEach((n) => sweep(n));
         }
+        if (hasAddedNodes) scheduleBlockingOverlayScan();
       });
       observer.observe(document.documentElement, { childList: true, subtree: true });
     },
     stop() {
+      if (scanTimer !== null) {
+        clearTimeout(scanTimer);
+        scanTimer = null;
+      }
+      if (scrollWatchTimer !== null) {
+        clearInterval(scrollWatchTimer);
+        scrollWatchTimer = null;
+      }
       if (observer) {
         observer.disconnect();
         observer = null;
@@ -877,6 +1163,13 @@ export function createOverlayHider(articleRoot?: Element | null): OverlayHider {
         el.removeAttribute('data-fanyi-remove');
       }
       markedElements.clear();
+      restoreInlineOverrides();
+      if (scrollUnlocked) {
+        document.documentElement?.removeAttribute('data-fanyi-scroll-unlocked');
+        scrollUnlocked = false;
+      }
+      hiddenOverlaySeen = false;
+      savedScrollY = 0;
     },
   };
 }

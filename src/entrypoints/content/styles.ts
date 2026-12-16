@@ -248,6 +248,19 @@ export function getStyles(isMobile: boolean): string {
       pointer-events: none !important;
     }
 
+    /* 隐藏阻断弹窗后，解除它留下的页面滚动锁（overflow:hidden / body fixed）。
+       提高选择器优先级，避免站点后注入的 !important 规则覆盖。 */
+    html[data-fanyi-scroll-unlocked="true"]:root {
+      overflow-y: auto !important;
+      position: static !important;
+      touch-action: auto !important;
+    }
+    html[data-fanyi-scroll-unlocked="true"]:root body {
+      overflow: visible !important;
+      position: static !important;
+      touch-action: auto !important;
+    }
+
     /* reveal 模式：付费外壳立即隐藏，不必等到翻译开始。 */
     [data-fanyi-paywall-hidden="true"] {
       display: none !important;
