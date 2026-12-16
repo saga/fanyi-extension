@@ -462,8 +462,8 @@ const PARAGRAPH_LIKE_ATTRS: readonly (readonly [string, string])[] = [
  *   - acceptNode / grabNode 把它整体当作一个翻译块（内部不再拆碎片）
  *   - hasBlockLevelParent 把它视为块级父边界
  */
-export function isParagraphLikeElement(el: Element): boolean {
-  const rule = getSiteRule();
+export function isParagraphLikeElement(el: Element, pageUrl?: string): boolean {
+  const rule = getSiteRule(pageUrl);
   if (rule?.blockSelectors) {
     for (const selector of rule.blockSelectors) {
       try {
@@ -488,14 +488,14 @@ export function isParagraphLikeElement(el: Element): boolean {
  * 用在 INLINE_SET 元素上: 如果外层已是块级,内联不单独抓 (会碎片化句子);
  * 如果只在 inline 容器里 (e.g. <span class="highlight">单独成段</span>),可单独抓。
  */
-export function hasBlockLevelParent(el: Element): boolean {
+export function hasBlockLevelParent(el: Element, pageUrl?: string): boolean {
   let current: Element | null = el.parentElement;
   while (current) {
     const tag = current.tagName.toLowerCase();
     if (DIRECT_SET.has(tag)) return true;
     // 站点特定的段落类 div (如 X 长文的 Draft.js 段落) 也视为块级父,
     // 避免其内部 <span>/<a> 碎片被单独提取。
-    if (isParagraphLikeElement(current)) return true;
+    if (isParagraphLikeElement(current, pageUrl)) return true;
     if (tag === 'body' || tag === 'html') return false;
     current = current.parentElement;
   }
@@ -654,6 +654,12 @@ export function isAdBySize(el: Element): boolean {
 
   const tag = el.tagName.toLowerCase();
   if (!DYNAMIC_NOISE_CONTAINER_TAGS.has(tag) && tag !== 'iframe') return false;
+
+  // 尺寸只是广告位的必要条件，不是充分条件：正文容器也可能恰好落在标准广告
+  // 尺寸上（HN 的 div.comment 在桌面端约 469×61，正好命中 468×60 ±5px，导致
+  // 整条评论被当广告整棵拒绝、漏译）。已有正文文本的容器一律不按尺寸判广告；
+  // 真正的广告位通常是空容器 / 只有图片或 iframe 的外壳。
+  if ((el.textContent || '').trim().length >= 20) return false;
 
   try {
     const rect = el.getBoundingClientRect();

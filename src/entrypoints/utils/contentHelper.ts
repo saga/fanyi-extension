@@ -421,12 +421,41 @@ function containsOpenShadowRoot(root: Element): boolean {
   return false;
 }
 
+/** 计算元素相对 root 的子元素索引路径（root 自身为空数组）。 */
+function getElementIndexPath(root: Element, el: Element): number[] | null {
+  const path: number[] = [];
+  let current: Element | null = el;
+  while (current && current !== root) {
+    const parent: Element | null = current.parentElement;
+    if (!parent) return null;
+    path.push(Array.prototype.indexOf.call(parent.children, current));
+    current = parent;
+  }
+  return current === root ? path.reverse() : null;
+}
+
+/** 按子元素索引路径在原始 DOM 中找回对应元素。 */
+function resolveElementIndexPath(root: Element, path: readonly number[]): Element | null {
+  let current: Element | null = root;
+  for (const index of path) {
+    current = current?.children[index] ?? null;
+    if (!current) return null;
+  }
+  return current;
+}
+
 /**
  * 在共同祖先的克隆里只保留 scope 子节点，抽取后把 block id 写回原始 DOM 的
  * 对应元素。 walker 不能从单个 <p> 起遍历（缺少块级父上下文），所以必须在
  * 容器克隆上跑；id 写回后下游 findBlockNode 仍按 data 属性定位原文节点。
+ *
+ * 写回不再按文本匹配：block 文本经过站点剔除选择器与段落分隔符（\n\n）
+ * 处理，与 element.textContent 天然不一致（多段 HN 评论会因此匹配失败、
+ * 丢失 data-fanyi-block-id，服务端只能翻译到没标记的块）。改为给克隆里
+ * 非 scope 子节点打上 walker 会拒绝的标记，保持克隆与原始 DOM 结构一致，
+ * 再按子元素索引路径确定性映射回原节点。
  */
-function extractBlocksWithinScope(
+export function extractBlocksWithinScope(
   root: Element,
   scope: Element[],
   pageUrl?: string,
@@ -435,25 +464,22 @@ function extractBlocksWithinScope(
   const scopeSet = new Set(scope);
   const cloneChildren = Array.from(clone.children);
   const originalChildren = Array.from(root.children);
-  for (let i = cloneChildren.length - 1; i >= 0; i--) {
-    if (!scopeSet.has(originalChildren[i]!)) cloneChildren[i]!.remove();
+  for (let i = 0; i < cloneChildren.length; i++) {
+    if (!scopeSet.has(originalChildren[i]!)) {
+      // walker 的 hasTranslateBlockClass 会整棵拒绝该子树；只改克隆，不动原页面。
+      cloneChildren[i]!.classList.add('fanyi-bilingual-block');
+    }
   }
 
   const blocks = extractBlocks(clone, pageUrl);
-  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
-  const used = new Set<Element>();
-  const candidates = Array.from(
-    root.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, div, center'),
-  );
-  for (const block of blocks) {
-    const text = normalize(block.text);
-    if (text.length < 20) continue;
-    const match = candidates.find((element) =>
-      !used.has(element) && normalize(element.textContent || '') === text,
-    );
-    if (!match) continue;
-    match.setAttribute('data-fanyi-block-id', block.id);
-    used.add(match);
+  const markedElements = Array.from(clone.querySelectorAll('[data-fanyi-block-id]'));
+  for (const marked of markedElements) {
+    const id = marked.getAttribute('data-fanyi-block-id');
+    if (!id) continue;
+    const path = getElementIndexPath(clone, marked);
+    if (!path) continue;
+    const target = resolveElementIndexPath(root, path);
+    if (target) target.setAttribute('data-fanyi-block-id', id);
   }
   assertUniqueBlockIds(blocks, 'extractBlocksWithinScope');
   return blocks;
@@ -1357,7 +1383,18 @@ export function prepareDocument(root: Document | Element, pageUrl?: string): {
 
   // 后处理噪声过滤：移除 UI 控件 / 媒体播放器 / 工具栏块。
   // 覆盖 class-less 站点（archive.md 等）内联样式噪声无法被 walker class 规则拦截的问题。
-  [blocks] = filterNoiseBlocks(blocks);
+  // 被剔除的块同时清掉 DOM 上的 data-fanyi-block-id：否则上传给服务端的标记
+  // HTML 比客户端 blocks 快照多出块，服务端校验数量不一致只能整体回退，
+  // 还会白白翻译这些客户端不会回填的块。
+  const [keptBlocks, removedBlocks] = filterNoiseBlocks(blocks);
+  blocks = keptBlocks;
+  for (const removed of removedBlocks) {
+    try {
+      root.querySelector(`[data-fanyi-block-id="${removed.id}"]`)?.removeAttribute('data-fanyi-block-id');
+    } catch {
+      // 无效选择器（理论上 id 固定为 bN）不影响主流程
+    }
+  }
 
   // 防御性回退: 当 detectArticleRoot 误判 (e.g. 选了一个高密度但被 walker 整棵
   // 剪枝的容器, 如 cookie banner) 导致 0 块时, 从整个 body 重试。

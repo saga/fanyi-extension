@@ -112,18 +112,18 @@ function grabNode(node: Node, site: SiteWalkOptions): Element | false {
 
   // 1) 块级元素 (DIRECT_SET) 或段落类容器 (如 Draft.js 段落): 若子树还有 DIRECT_SET 元素,自身不算
   //    (子块会被独立抓到,避免重复)。段落类 div 自身作为整块返回。
-  if (DIRECT_SET.has(tag) || isParagraphLikeElement(el)) {
+  if (DIRECT_SET.has(tag) || isParagraphLikeElement(el, site.pageUrl)) {
     if (DIRECT_SET.has(tag)) {
       const hasDirectSetDescendant = el.querySelector(DIRECT_SET_CSS_SELECTOR) !== null;
       if (hasDirectSetDescendant) return false;
     }
-    return isValidText(getBlockText(el, site.excludeFromText), site.pageUrl) ? el : false;
+    return isValidText(getBlockText(el, site.excludeFromText, site.pageUrl), site.pageUrl) ? el : false;
   }
 
   // 2) 内联元素: 在 article 内且无块级父 → 单独抓; 否则跳过
   if (INLINE_SET.has(tag)) {
-    if (isInsideArticle(el) && !hasBlockLevelParent(el)) {
-      return isValidText(getBlockText(el, site.excludeFromText), site.pageUrl) ? el : false;
+    if (isInsideArticle(el) && !hasBlockLevelParent(el, site.pageUrl)) {
+      return isValidText(getBlockText(el, site.excludeFromText, site.pageUrl), site.pageUrl) ? el : false;
     }
     return false;
   }
@@ -132,7 +132,7 @@ function grabNode(node: Node, site: SiteWalkOptions): Element | false {
   const { hasDirectText, hasNonInlineChild } = classifyChildren(el);
   if (hasNonInlineChild) return false; // 容器,子树会被独立处理
   if (hasDirectText) {
-    return isValidText(getBlockText(el, site.excludeFromText), site.pageUrl) ? el : false;
+    return isValidText(getBlockText(el, site.excludeFromText, site.pageUrl), site.pageUrl) ? el : false;
   }
   return false;
 }
@@ -305,7 +305,7 @@ function acceptWalkerNode(
   const hint = getSoftHint(el, scoreHint);
 
   // 4) DIRECT_SET 与段落类容器: 自身评估, 若子树还有 DIRECT_SET 则跳过 (让子块独立抓)
-  if (DIRECT_SET.has(tag) || isParagraphLikeElement(el)) {
+  if (DIRECT_SET.has(tag) || isParagraphLikeElement(el, site.pageUrl)) {
     if (DIRECT_SET.has(tag)) {
       const hasDirectSetDescendant = el.querySelector(DIRECT_SET_CSS_SELECTOR) !== null;
       if (hasDirectSetDescendant) {
@@ -320,7 +320,7 @@ function acceptWalkerNode(
     }
     // 文本有效性用「剔除站点装饰后的文本」判定：否则只剩导航文字的包裹容器
     // （HN 的 comhead 包裹 div / 顶栏 td）会被当成有效块抓出来。
-    if (isValidText(getBlockText(el, site.excludeFromText), site.pageUrl)) {
+    if (isValidText(getBlockText(el, site.excludeFromText, site.pageUrl), site.pageUrl)) {
       counters.accepted++;
       // 段落类容器整体成块 → 子树不再单独抓。
       //
@@ -340,16 +340,22 @@ function acceptWalkerNode(
   }
 
   // 5) 其他容器: 看子节点结构决定
-  const { hasDirectText, hasNonEmptyElement, hasOnlyInlineChildren } =
-    classifyChildren(el);
+  const { hasDirectText, hasOnlyInlineChildren } = classifyChildren(el);
 
   if (!hasOnlyInlineChildren) {
     counters.skipped++;
     return NodeFilter.FILTER_SKIP;
   }
-  if (hasDirectText || hasNonEmptyElement) {
-    if (isValidText(getBlockText(el, site.excludeFromText), site.pageUrl)) {
+  // 只有直接文本的容器才会被 grabNode 当作翻译块（grabNode 要求 hasDirectText）。
+  // 没有直接文本时自身不是块，返回 SKIP 继续下钻由子元素处理。
+  if (hasDirectText) {
+    if (isValidText(getBlockText(el, site.excludeFromText, site.pageUrl), site.pageUrl)) {
       counters.accepted++;
+      // 容器整体成块后同样把后代记入 rejectedCache：classifyChildren 把
+      // DIRECT_SET（p/li/blockquote…）也视为可共存子节点，例如 HN 的
+      // div.toptext「裸文本 + 多个 <p>」。如果不阻止下钻，父容器与每个 <p>
+      // 都会各自成块（b2 嵌套 b3..b6），产生重复译文与父子块映射错位。
+      rejectedCache.add(el);
       return NodeFilter.FILTER_ACCEPT;
     }
   }
@@ -377,7 +383,8 @@ function matchesAnySelector(el: Element, selectors: readonly string[]): boolean 
 function collectTextExcluding(
   node: Node,
   selectors: readonly string[],
-  out: string[]
+  out: string[],
+  pageUrl?: string
 ): void {
   for (const child of node.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
@@ -392,10 +399,10 @@ function collectTextExcluding(
     // （站点 blockSelectors，如 HN 的 div.commtext）必须保留段落边界，
     // 否则译文会糊成一整段。只在剔除路径生效，快路径行为不变。
     const childTag = childEl.tagName.toLowerCase();
-    if (out.length > 0 && (DIRECT_SET.has(childTag) || isParagraphLikeElement(childEl))) {
+    if (out.length > 0 && (DIRECT_SET.has(childTag) || isParagraphLikeElement(childEl, pageUrl))) {
       out.push('\n\n');
     }
-    collectTextExcluding(childEl, selectors, out);
+    collectTextExcluding(childEl, selectors, out, pageUrl);
   }
 }
 
@@ -410,10 +417,14 @@ function collectTextExcluding(
  * 两条路径最后都过 `normalizeBlockText`：它替掉裸 `trim()`，把首尾的零宽 /
  * 不可见格式字符（Mintlify 标题锚点的 U+200B 等）一并去掉。
  */
-function getBlockText(el: Element, selectors: readonly string[] | undefined): string {
+function getBlockText(
+  el: Element,
+  selectors: readonly string[] | undefined,
+  pageUrl?: string
+): string {
   if (!selectors) return normalizeBlockText(el.textContent ?? '');
   const parts: string[] = [];
-  collectTextExcluding(el, selectors, parts);
+  collectTextExcluding(el, selectors, parts, pageUrl);
   return normalizeBlockText(parts.join(''));
 }
 
@@ -457,7 +468,7 @@ export function collectBlocks(
     const translateNode = grabNode(currentNode, site);
     if (!translateNode) continue;
 
-    const text = getBlockText(translateNode, site.excludeFromText);
+    const text = getBlockText(translateNode, site.excludeFromText, site.pageUrl);
     if (!text) continue;
 
     // 正文树里的相同文本可能在摘要框、正文和分享预览中分别可见；
