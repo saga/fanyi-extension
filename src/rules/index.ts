@@ -8,6 +8,7 @@ import { youtubeRule } from './youtube-rules';
 import { gartnerRule } from './gartner-rules';
 import { stateOfDevsRule } from './stateofdevs-rules';
 import { claudeRule } from './claude-rules';
+import { nodeWeeklyRule } from './nodeweekly-rules';
 
 const RULES: SiteRule[] = [
   githubRule,
@@ -18,6 +19,7 @@ const RULES: SiteRule[] = [
   gartnerRule,
   stateOfDevsRule,
   claudeRule,
+  nodeWeeklyRule,
 ];
 
 export function matchSiteRule(url: string): MatchedRule | null {
