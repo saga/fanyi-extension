@@ -40,6 +40,11 @@ export interface ContextGraphDeps {
   activeTab: Ref<string>;
   ensureWorkspace: () => Promise<any | null>;
   /**
+   * 启动分析前把当前界面配置（尤其源/目标语言）写入项目 Prompt。
+   * 分析语言取自项目 Prompt；不同步就会在用户改语言后仍按旧语言重跑。
+   */
+  syncPromptBeforeAnalysis?: () => Promise<boolean>;
+  /**
    * 由调用方创建并共享的 ref。
    *
    * 必须在 `useLiteraryMemoryEditor()` 之前创建：那边的 watcher 会在 setup 阶段
@@ -310,6 +315,18 @@ export function useContextGraph(deps: ContextGraphDeps) {
         return;
       }
       if (!options.force && translationPreprocessingReadiness.value.ready) return;
+      // 强制分析/重分析前先把界面语言与配置写入项目 Prompt，避免“按当前语言重新分析”
+      // 实际仍使用旧项目 Prompt 的源语言，导致分析语言与当前设置永远不一致。
+      if (options.force && deps.syncPromptBeforeAnalysis) {
+        const synced = await deps.syncPromptBeforeAnalysis();
+        if (synced === false) {
+          contextGraphState.value = {
+            ...contextGraphState.value,
+            error: persistenceMessage.value || '无法把当前界面配置写入项目，尚未开始重新分析。',
+          };
+          return;
+        }
+      }
       const response = await workspaceApi<{ preprocessing?: { runId?: string; alreadyRunning?: boolean } }>(
         base,
         token,

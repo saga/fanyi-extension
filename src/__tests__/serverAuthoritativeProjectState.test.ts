@@ -102,3 +102,28 @@ describe('Local Agent document ingestion boundary', () => {
     expect(workspace).toContain('Never send the parsed');
   });
 });
+
+describe('document settings language changes reach project preprocessing', () => {
+  it('persists explicit settings edits to the project prompt and clears stale conflicts', () => {
+    // 显式改设置（如把源语言切到日语）必须立即写回项目 Prompt，不能等下一次翻译才暴露旧配置。
+    expect(app).toContain('function queueWorkspacePromptSync(): void');
+    expect(app).toContain('async function flushWorkspacePromptSync(): Promise<boolean>');
+    expect(app).toContain('pendingSettingsPromptOverwrite = true;');
+    expect(app).toContain('queueWorkspacePromptSync();');
+    // 设置页显式编辑后不能留下旧的冲突横幅阻断翻译/重分析。
+    expect(app).toContain('if (configMismatch.value?.projectId === projectId) configMismatch.value = null;');
+    // 水合时若设置编辑早于项目绑定，按当前界面配置覆盖，而不是弹旧冲突。
+    expect(app).toContain('if (pendingSettingsPromptOverwrite) {');
+  });
+
+  it('syncs the current UI config before forced preprocessing analysis', () => {
+    // 分析语言来自项目 Prompt；重新分析前必须同步，否则改了源语言仍按旧 Prompt 跑。
+    expect(contextGraph).toContain('if (options.force && deps.syncPromptBeforeAnalysis)');
+    expect(contextGraph).toContain('const synced = await deps.syncPromptBeforeAnalysis();');
+    expect(app).toContain('syncPromptBeforeAnalysis: flushWorkspacePromptSync');
+  });
+
+  it('blocks translation while the project/UI config conflict is unresolved', () => {
+    expect(app).toContain('项目配置与当前界面不一致，请先在上方选择');
+  });
+});

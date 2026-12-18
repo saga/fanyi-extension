@@ -1316,6 +1316,10 @@ let workspaceDocumentGeneration = 0;
 let localAgentImportBinding: { documentKey: string; projectId: string; createdNewProject: boolean; sourceChanged?: boolean; sourceFingerprint?: string } | null = null;
 /** Session hydration must not be mistaken for explicit user changes that update the service Prompt. */
 let suppressWorkspacePromptSync = false;
+/** 用户在设置页显式改过配置：下一次项目水合时按当前界面覆盖，而不是弹出旧冲突。 */
+let pendingSettingsPromptOverwrite = false;
+/** 合并同一轮事件循环内的多次 Prompt 同步触发（设置直写与 watcher 同时发生）。 */
+let promptSyncTimer: number | null = null;
 /** Avoid creating a new service project before the existing browser/session snapshot has been compared. */
 let suppressWorkspaceAutoEnsure = false;
 /** Count overlapping hydration writes so one completed request cannot unsuppress another. */
@@ -1544,6 +1548,7 @@ const {
   activeTab,
   ensureWorkspace: ensureDocumentWorkspace,
   contextGraphOverview,
+  syncPromptBeforeAnalysis: flushWorkspacePromptSync,
 });
 
 async function cancelTranslationRunAndReanalyzeContextGraph() {
@@ -1931,6 +1936,12 @@ function onTranslationSettingsUpdated(config: Config, changedFields: (keyof Conf
   }
   if (promptInputsChanged && !documentUserPromptTemplate.value) {
     documentUserPromptEditor.value = BUILT_IN_USER_PROMPT_TEMPLATE;
+  }
+  // 显式改设置 = 用户选择当前界面配置：立即写回项目 Prompt，不能等下一次翻译/分析
+  // 才被旧项目配置拦住（否则改源语言后预处理仍按旧语言跑，形成无法结束的循环）。
+  if (doc.value) {
+    pendingSettingsPromptOverwrite = true;
+    queueWorkspacePromptSync();
   }
 }
 
@@ -2863,6 +2874,49 @@ function workspacePromptInput() {
   };
 }
 
+/** 合并同一轮事件循环内的多次同步触发，避免设置直写与 watcher 重复 POST。 */
+function queueWorkspacePromptSync(): void {
+  if (promptSyncTimer !== null) return;
+  promptSyncTimer = window.setTimeout(() => {
+    promptSyncTimer = null;
+    void flushWorkspacePromptSync();
+  }, 0);
+}
+
+/**
+ * 把当前界面配置写入项目 Prompt。
+ * 设置页的显式编辑与阅读态变化都走这里；同步成功后清理已过期的配置冲突横幅，
+ * 并按新语言刷新预处理状态（语言变化会使旧预处理进入 language 待重算状态）。
+ */
+async function flushWorkspacePromptSync(): Promise<boolean> {
+  if (suppressWorkspacePromptSync || !activeSessionReady.value ||
+      readerConfig.value?.documentUseLocalAgent !== true) return false;
+  const projectId = workspaceProject.value?.projectId;
+  if (!projectId) return false;
+  const config = readerConfig.value;
+  const base = config.documentLocalAgentUrl || 'http://127.0.0.1:8789';
+  const token = config.documentLocalAgentToken || '';
+  try {
+    await workspaceApi(
+      base, token,
+      '/api/documents/projects/' + encodeURIComponent(projectId) + '/prompts',
+      { method: 'POST', body: JSON.stringify(workspacePromptInput()) },
+    );
+    pendingSettingsPromptOverwrite = false;
+    if (configMismatch.value?.projectId === projectId) configMismatch.value = null;
+    if (workspaceProject.value?.projectId !== projectId) return true;
+    if (effectiveDocumentTranslationMode.value === 'literary') {
+      await refreshContextGraphStatus(workspaceProject.value, true);
+    }
+    return true;
+  } catch (error) {
+    if (workspaceProject.value?.projectId === projectId) {
+      persistenceMessage.value = '更新文学项目 Prompt 失败：' + (error instanceof Error ? error.message : String(error));
+    }
+    return false;
+  }
+}
+
 async function replaceCurrentTranslations(items: Array<{ id: string; text: string }>) {
   if (!doc.value) return;
   const validIds = new Set(doc.value.segments.map((segment) => segment.id));
@@ -2924,35 +2978,12 @@ watch([
   () => readerConfig.value?.documentMaxModelAttempts,
   // 追加在末尾：前几项的下标被 graphContextChanged 使用，不能插队。
   () => readerConfig.value?.documentPromptStyle,
-], async (next, previous) => {
+], (next, previous) => {
   if (next.every((value, index) => value === previous[index])) return;
-  const nextTranslationMode = next[2];
-  if (suppressWorkspacePromptSync || !activeSessionReady.value ||
-      readerConfig.value?.documentUseLocalAgent !== true || !workspaceProject.value?.projectId) return;
-  const config = readerConfig.value;
-  const projectId = workspaceProject.value.projectId as string;
-  const base = config.documentLocalAgentUrl || 'http://127.0.0.1:8789';
-  const token = config.documentLocalAgentToken || '';
-  try {
-    // Explicit settings edits update the persisted Prompt used by future Runs. Run creation itself
-    // submits only scope, so stale UI config must not silently replace the service's current Prompt.
-    await workspaceApi(
-      base, token,
-      '/api/documents/projects/' + encodeURIComponent(projectId) + '/prompts',
-      { method: 'POST', body: JSON.stringify(workspacePromptInput()) },
-    );
-    if (workspaceProject.value?.projectId !== projectId) return;
-    const graphContextChanged = next[0] !== previous[0] ||
-      next[1] !== previous[1] || next[2] !== previous[2];
-    if (nextTranslationMode === 'literary' && graphContextChanged) {
-      // This is display state only. The Literature Service Run worker owns preprocessing and readiness.
-      await refreshContextGraphStatus(workspaceProject.value, true);
-    }
-  } catch (error) {
-    if (workspaceProject.value?.projectId === projectId) {
-      persistenceMessage.value = '更新文学项目 Prompt 失败：' + (error instanceof Error ? error.message : String(error));
-    }
-  }
+  if (suppressWorkspacePromptSync) return;
+  // 具体守卫与去重统一在 flushWorkspacePromptSync；设置页显式编辑也会直接调用，
+  // 两条路径在同一轮事件循环内合并成一次 POST，避免 Prompt 修订重复。
+  queueWorkspacePromptSync();
 });
 
 async function handleAgentWorkspaceProjectUpdated(project: any, sourceChanged = false) {
@@ -3048,6 +3079,22 @@ async function hydrateWorkspacePrompt(
   if (!isWorkspaceDocumentCurrent(expectedDocumentKey, expectedGeneration)) return;
   const prompt = response.prompts?.[0];
   if (!prompt) return;
+  // 设置页刚改过配置但项目当时还没绑定：用户显式选择优先于旧项目快照，直接写入。
+  if (pendingSettingsPromptOverwrite) {
+    pendingSettingsPromptOverwrite = false;
+    try {
+      await workspaceApi(
+        baseUrl, token,
+        '/api/documents/projects/' + encodeURIComponent(projectId) + '/prompts',
+        { method: 'POST', body: JSON.stringify(workspacePromptInput()) },
+      );
+      configMismatch.value = null;
+    } catch (error) {
+      pendingSettingsPromptOverwrite = true;
+      persistenceMessage.value = '用当前界面配置覆盖项目配置失败：' + (error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
   const differences = findProjectConfigDifferences(prompt, readerConfig.value);
   if (differences.length) {
     // 项目自己存的配置和当前 UI 不一样：必须让用户选，既不静默 load back，也不静默覆盖。
@@ -3168,7 +3215,13 @@ async function resolveConfigMismatch(choice: 'load' | 'overwrite'): Promise<void
       '/api/documents/projects/' + encodeURIComponent(pending.projectId) + '/prompts',
       { method: 'POST', body: JSON.stringify(workspacePromptInput()) },
     );
-    persistenceMessage.value = '已用当前界面配置覆盖本项目配置；本次运行按界面配置执行。';
+    pendingSettingsPromptOverwrite = false;
+    const languageChanged = pending.differences.some((item) => item.startsWith('源语言') || item.startsWith('目标语言'));
+    persistenceMessage.value = '已用当前界面配置覆盖本项目配置；本次运行按界面配置执行。' +
+      (languageChanged ? '语言设置已变更，请点击“重新分析全书”后再开始翻译。' : '');
+    if (workspaceProject.value?.projectId === pending.projectId && effectiveDocumentTranslationMode.value === 'literary') {
+      await refreshContextGraphStatus(workspaceProject.value, true);
+    }
   } catch (error) {
     persistenceMessage.value = '用当前界面配置覆盖项目配置失败：' + (error instanceof Error ? error.message : String(error));
   } finally {
@@ -3665,6 +3718,11 @@ async function runWorkspaceTranslation(options: {
     if (!state.value.error) {
       state.value.error = '未开始翻译：无法确认本机服务项目。请检查服务连接后重试。';
     }
+    return;
+  }
+  if (configMismatch.value) {
+    // 项目 Prompt 与界面配置尚未确认时，预处理语言比较会给出误导性的“语言不一致”。
+    state.value.error = '未开始翻译：项目配置与当前界面不一致，请先在上方选择“载入项目配置”或“用当前界面配置覆盖”。';
     return;
   }
   const base = config.documentLocalAgentUrl || 'http://127.0.0.1:8789';
