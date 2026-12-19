@@ -776,3 +776,26 @@
 .config-mismatch-list { margin: .5rem 0 .75rem; padding-left: 1.2rem; color: var(--text, #344054); font-size: .8rem; line-height: 1.6; }
 .config-mismatch-list li { overflow-wrap: anywhere; }
 .config-mismatch-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+/* PDF 原页预览（非 Literature Service）：canvas 保留图片与原始版式。 */
+.pdf-page-preview {
+  margin: 0 0 1.25rem;
+  border: 1px solid #e6e9ed;
+  border-radius: 8px;
+  background: #f6f8fa;
+  overflow: hidden;
+}
+.pdf-page-preview > summary {
+  cursor: pointer;
+  padding: .55rem .8rem;
+  font-size: .82rem;
+  color: #57606a;
+  user-select: none;
+}
+.pdf-page-preview[open] > summary { border-bottom: 1px solid #e6e9ed; }
+.pdf-page-hint { margin: 0 0 1rem; }
+
+/* EPUB 原书插图 */
+.seg-image { margin: 1rem 0; text-align: center; }
+.seg-image img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 6px; }
+.seg-image figcaption { margin-top: .45rem; font-size: .82rem; color: #57606a; }

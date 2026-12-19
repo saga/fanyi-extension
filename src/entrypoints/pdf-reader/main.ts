@@ -8,8 +8,10 @@ import type { TextBlock } from '../utils/blockExtractor';
 import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import {
   isLikelyPdfMath,
+  mergeContinuedPdfParagraphs,
   normalizePdfLine,
   pdfColumnsToParagraphs,
+  type PdfLine,
   type PdfParagraph,
 } from '../utils/pdfParagraphs';
 import { isPdfDownloadUrl, isPdfUrl } from '../utils/pdfSource';
@@ -65,7 +67,7 @@ function splitColumns(items: PdfTextItem[], pageWidth: number): PdfTextItem[][] 
   return [left, right];
 }
 
-function itemsToLines(items: PdfTextItem[]): string[] {
+function itemsToLines(items: PdfTextItem[]): PdfLine[] {
   const sorted = [...items].sort((a,b) => {
     const ay = a.transform[5]!, by = b.transform[5]!;
     return Math.abs(ay-by) > 2 ? by-ay : a.transform[4]!-b.transform[4]!;
@@ -74,13 +76,22 @@ function itemsToLines(items: PdfTextItem[]): string[] {
   for (const item of sorted) {
     if (!item.str?.trim()) continue;
     const y = item.transform[5]!;
-    let line = lines.find(candidate => Math.abs(candidate.y-y) <= 2.5);
+    const tolerance = Math.max(2.5, (item.height || 0) * 0.35);
+    let line = lines.find(candidate => Math.abs(candidate.y-y) <= tolerance);
     if (!line) { line = {y,parts:[]}; lines.push(line); }
     line.parts.push(item);
   }
-  return lines.sort((a,b)=>b.y-a.y).map(line =>
-    normalizePdfLine(line.parts.sort((a,b)=>a.transform[4]!-b.transform[4]!).map(item=>item.str).join(' '))
-  ).filter(Boolean);
+  // 保留每行的 y/x/宽度/字号，供 pdfParagraphs 按版式（行距、缩进、字号）切段；
+  // 只传字符串会把正文行误判成短标题（New Yorker 段落被腰斩的根因）。
+  return lines.sort((a,b)=>b.y-a.y).map(line => {
+    const parts = line.parts.sort((a,b)=>a.transform[4]!-b.transform[4]!);
+    const text = normalizePdfLine(parts.map(item=>item.str).join(' '));
+    const heights = parts.map(item => item.height || 0).filter(height => height > 0).sort((a,b)=>a-b);
+    const height = heights[Math.floor(heights.length / 2)] ?? 0;
+    const x = Math.min(...parts.map(item => item.transform[4]!));
+    const right = Math.max(...parts.map(item => item.transform[4]! + (item.width || 0)));
+    return { text, y: line.y, x, right, height };
+  }).filter(line => line.text.length > 0);
 }
 
 async function extractPdf(url: string): Promise<void> {
@@ -109,7 +120,7 @@ async function extractPdf(url: string): Promise<void> {
       page.cleanup();
     }
     await pdf.cleanup();
-    paragraphs = all.filter(item => item.text.length >= 4);
+    paragraphs = mergeContinuedPdfParagraphs(all.filter(item => item.text.length >= 4));
     assertUniqueBlockIds(paragraphs, 'pdf-reader paragraphs');
     if (!paragraphs.length) throw new Error('PDF 没有可提取的文本；扫描版/OCR PDF 暂不支持。');
     renderPaper();

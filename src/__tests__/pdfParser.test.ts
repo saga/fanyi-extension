@@ -54,6 +54,7 @@ describe('parsePdfDocument', () => {
 
     // 解析主流程不受影响
     expect(result.format).toBe('pdf');
+    expect(result.meta.pageCount).toBe(1);
     expect(result.segments.length).toBeGreaterThan(0);
     const all = result.segments.map((s) => s.text).join(' ');
     expect(all).toContain('Hello World');

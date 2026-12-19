@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 import { parseEpubDocument } from '../entrypoints/utils/document/parsers/office';
 import { getMissingDocumentBatchIds, normalizeDocumentBatchResult } from '../entrypoints/utils/document/translationResult';
 import { exportDocument, setByPath } from '../entrypoints/utils/document/export';
-import type { DocumentSegment } from '../entrypoints/utils/document/types';
+import type { DocumentSegment, ParsedDocument } from '../entrypoints/utils/document/types';
 import { autoConfirmLiteraryMemory, buildLiteraryContextForBatch, buildLiteraryTranslationContextPrompt, mergeCharacterVoiceConfidence, mergeLiteraryMemory, sanitizeLiteraryMemory } from '../entrypoints/utils/document/literary';
 
 // ============================================================
@@ -59,6 +59,108 @@ describe('parseEpubDocument', () => {
     expect(doc.segments.some((segment) => segment.text.includes('Should not appear'))).toBe(false);
     expect(progress[0]).toEqual([0, 2]);
     expect(progress[progress.length - 1]).toEqual([2, 2]);
+  });
+});
+
+describe('parseEpubDocument images', () => {
+  async function buildEpub(
+    chapters: Array<{ href: string; html: string }>,
+    images: Record<string, Uint8Array> = {},
+  ): Promise<ArrayBuffer> {
+    const zip = new JSZip();
+    zip.file('META-INF/container.xml',
+      '<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>');
+    const manifest = chapters
+      .map((chapter, index) => `<item id="c${index}" href="${chapter.href}" media-type="application/xhtml+xml"/>`)
+      .join('');
+    const spine = chapters.map((_, index) => `<itemref idref="c${index}"/>`).join('');
+    zip.file('OEBPS/content.opf',
+      `<package><metadata><dc:title>Illustrated</dc:title></metadata><manifest>${manifest}</manifest><spine>${spine}</spine></package>`);
+    for (const chapter of chapters) zip.file('OEBPS/' + chapter.href, chapter.html);
+    for (const [path, bytes] of Object.entries(images)) zip.file('OEBPS/' + path, bytes);
+    return zip.generateAsync({ type: 'arraybuffer' });
+  }
+
+  it('extracts referenced images and keeps their position relative to segments', async () => {
+    const buffer = await buildEpub([
+      {
+        href: 'text/chapter1.xhtml',
+        html: [
+          '<html><head><title>Chapter One</title></head><body>',
+          '<h1>Chapter One</h1>',
+          '<p>Before image paragraph.</p>',
+          '<figure><img src="../images/pic.png" alt="A picture"/><figcaption>Caption text.</figcaption></figure>',
+          '<p>After image paragraph.</p>',
+          '</body></html>',
+        ].join(''),
+      },
+    ], { 'images/pic.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47]) });
+
+    const doc = await parseEpubDocument(buffer, { fileName: 'illustrated.epub' });
+
+    expect(doc.segments.map((segment) => segment.text)).toEqual([
+      'Chapter One',
+      'Before image paragraph.',
+      'Caption text.',
+      'After image paragraph.',
+    ]);
+    expect(doc.images).toHaveLength(1);
+    const image = doc.images![0]!;
+    expect(image.path).toBe('OEBPS/images/pic.png');
+    expect(image.alt).toBe('A picture');
+    expect(image.chapterPath).toBe('OEBPS/text/chapter1.xhtml');
+    expect(image.beforeSegmentId).toBe('s2');
+
+    const pages = buildDocumentPages(doc);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.images.map((entry) => entry.path)).toEqual(['OEBPS/images/pic.png']);
+  });
+
+  it('keeps a page for an image-only EPUB chapter (svg image cover)', async () => {
+    const buffer = await buildEpub([
+      {
+        href: 'text/cover.xhtml',
+        html: '<html><body><svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="../images/cover.jpg" width="600" height="800"/></svg></body></html>',
+      },
+      {
+        href: 'text/chapter1.xhtml',
+        html: '<html><head><title>Chapter One</title></head><body><h1>Chapter One</h1><p>First chapter text.</p></body></html>',
+      },
+    ], { 'images/cover.jpg': new Uint8Array([0xff, 0xd8, 0xff]) });
+
+    const doc = await parseEpubDocument(buffer, { fileName: 'cover.epub' });
+
+    expect(doc.images).toHaveLength(1);
+    expect(doc.images![0]!.path).toBe('OEBPS/images/cover.jpg');
+    expect(doc.images![0]!.beforeSegmentId).toBeUndefined();
+    expect(doc.meta.warnings).not.toContain('未从 EPUB 中提取到正文');
+
+    const pages = buildDocumentPages(doc);
+    expect(pages[0]!.segments).toEqual([]);
+    expect(pages[0]!.images.map((entry) => entry.path)).toEqual(['OEBPS/images/cover.jpg']);
+    expect(pages[1]!.segments[0]!.text).toBe('Chapter One');
+  });
+});
+
+describe('buildDocumentPages PDF pageCount', () => {
+  it('keeps image-only pages and numbers pages from 1', () => {
+    const doc: ParsedDocument = {
+      format: 'pdf',
+      title: 'Magazine',
+      segments: [
+        { id: 's0', index: 0, text: 'Page one text.', kind: 'paragraph', page: 1 },
+        { id: 's1', index: 1, text: 'Page three text.', kind: 'paragraph', page: 3 },
+      ],
+      meta: { charCount: 30, segmentCount: 2, pageCount: 3, warnings: [] },
+    };
+
+    const pages = buildDocumentPages(doc);
+
+    expect(pages.map((page) => page.title)).toEqual(['PDF 第 1 页', 'PDF 第 2 页', 'PDF 第 3 页']);
+    expect(pages[1]!.segments).toEqual([]);
+    expect(pages[1]!.id).toBe('pdf-2');
+    expect(pages[0]!.id).toBe('pdf-1:0');
+    expect(pages[2]!.segments.map((segment) => segment.text)).toEqual(['Page three text.']);
   });
 });
 

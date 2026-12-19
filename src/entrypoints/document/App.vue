@@ -234,21 +234,42 @@
 
       <!-- 当前阅读页：译文逐批到达后即时显示，不必等待整本书结束。 -->
       <article ref="readerRef" class="reader" :key="currentPage?.id || 'empty-reader'">
-        <div v-for="seg in visibleSegments" :key="seg.id" class="seg"
-          :class="['kind-' + seg.kind, 'level-' + (seg.level ?? 0), { 'is-active': state.activeSegmentIds?.has(seg.id) }]">
-          <div v-if="viewMode !== 'translation'" class="or"
-            :class="[languageFontClass(sourceLang, seg.text), { 'is-translated': !!state.translations.get(seg.id)?.trim() }]">{{ seg.text }}</div>
-          <div v-if="viewMode !== 'original'" class="tr"
-            :class="[languageFontClass(targetLang, displayTranslation(seg.id)), { 'is-workspace-candidate': workspaceCandidateTranslations.has(seg.id) }]">
-            <span v-if="workspaceCandidateTranslations.has(seg.id)" class="workspace-candidate-label">Agent 候选 · 尚未采纳</span>
-            <template v-if="displayTranslation(seg.id)">{{ displayTranslation(seg.id) }}</template>
-            <span v-else-if="state.running && state.activeSegmentIds?.has(seg.id)" class="tr-pending">翻译中…</span>
-            <span v-else-if="!state.running && state.total > 0" class="tr-idle">待翻译 — 点击上方「{{ startLabel }}」</span>
+        <details v-if="showPdfPagePreview && loadedSourceFile && currentPdfPageNumber" class="pdf-page-preview" open>
+          <summary>原页预览（含图片）</summary>
+          <DocumentPdfPage :file="loadedSourceFile" :page-number="currentPdfPageNumber" />
+        </details>
+        <p v-else-if="showPdfImagePageHint" class="muted small pdf-page-hint">
+          此页没有可翻译的文字（可能是图片页）。切换到「双语对照」或「原文」可查看原页图片。
+        </p>
+        <template v-for="seg in visibleSegments" :key="seg.id">
+          <template v-for="(image, imageIndex) in imagesBeforeSegment(seg.id)" :key="'img-' + seg.id + '-' + imageIndex">
+            <figure v-if="epubImageUrl(image.path)" class="seg-image">
+              <img :src="epubImageUrl(image.path)" :alt="image.alt || ''" loading="lazy" />
+              <figcaption v-if="image.alt">{{ image.alt }}</figcaption>
+            </figure>
+          </template>
+          <div class="seg"
+            :class="['kind-' + seg.kind, 'level-' + (seg.level ?? 0), { 'is-active': state.activeSegmentIds?.has(seg.id) }]">
+            <div v-if="viewMode !== 'translation'" class="or"
+              :class="[languageFontClass(sourceLang, seg.text), { 'is-translated': !!state.translations.get(seg.id)?.trim() }]">{{ seg.text }}</div>
+            <div v-if="viewMode !== 'original'" class="tr"
+              :class="[languageFontClass(targetLang, displayTranslation(seg.id)), { 'is-workspace-candidate': workspaceCandidateTranslations.has(seg.id) }]">
+              <span v-if="workspaceCandidateTranslations.has(seg.id)" class="workspace-candidate-label">Agent 候选 · 尚未采纳</span>
+              <template v-if="displayTranslation(seg.id)">{{ displayTranslation(seg.id) }}</template>
+              <span v-else-if="state.running && state.activeSegmentIds?.has(seg.id)" class="tr-pending">翻译中…</span>
+              <span v-else-if="!state.running && state.total > 0" class="tr-idle">待翻译 — 点击上方「{{ startLabel }}」</span>
+            </div>
+            <div v-if="seg.kind === 'caption' && (seg.start || seg.end)" class="timecode">
+              {{ seg.start }} → {{ seg.end }}
+            </div>
           </div>
-          <div v-if="seg.kind === 'caption' && (seg.start || seg.end)" class="timecode">
-            {{ seg.start }} → {{ seg.end }}
-          </div>
-        </div>
+        </template>
+        <template v-for="(image, imageIndex) in trailingPageImages" :key="'img-tail-' + imageIndex">
+          <figure v-if="epubImageUrl(image.path)" class="seg-image">
+            <img :src="epubImageUrl(image.path)" :alt="image.alt || ''" loading="lazy" />
+            <figcaption v-if="image.alt">{{ image.alt }}</figcaption>
+          </figure>
+        </template>
       </article>
 
       <!-- 阅读时常驻的小型翻译控制器，避免用户滚回页面顶部操作。 -->
@@ -1178,7 +1199,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   DOCUMENT_REVIEW_STRENGTH_OPTIONS,
   getConfig,
@@ -1191,6 +1212,9 @@ import { isLocalAgentServiceAvailable } from '@/entrypoints/utils/localAgentHeal
 import DocumentTranslationSettings from './DocumentTranslationSettings.vue';
 import DocumentAgentWorkspace from './DocumentAgentWorkspace.vue';
 import DocumentModelComparison from './DocumentModelComparison.vue';
+import { loadEpubImageUrls, type EpubAssetUrls } from '@/entrypoints/utils/document/epubAssets';
+import type { DocumentImage } from '@/entrypoints/utils/document/types';
+const DocumentPdfPage = defineAsyncComponent(() => import('./DocumentPdfPage.vue'));
 import { useAgentTrajectory } from './useAgentTrajectory';
 import { useLiteraryMemoryEditor } from './useLiteraryMemoryEditor';
 import { createEmptyContextGraphOverview, useContextGraph } from './useContextGraph';
@@ -1346,6 +1370,10 @@ let persistenceQueue: Promise<void> = Promise.resolve();
 const readerRef = ref<HTMLElement | null>(null);
 /** 当前加载的原始 File：仅用于把原始 EPUB/PDF 备份进本机文学项目，不持久化到扩展配置。 */
 const loadedSourceFile = ref<File | null>(null);
+/** 非 Literature Service 模式下，EPUB 插图从原始文件按需解包得到的 blob URL。 */
+const epubImageUrls = ref<Map<string, string>>(new Map());
+let epubAssetUrls: EpubAssetUrls | null = null;
+let epubAssetRequest = 0;
 /** 原始文本，json 导出回填时用。 */
 let rawText = '';
 /**
@@ -1392,6 +1420,69 @@ const hasPendingPageAhead = computed(() =>
 const hasPendingDocument = computed(() =>
   doc.value?.segments.some((segment) => !state.value.translations.get(segment.id)?.trim()) ?? false,
 );
+
+/** 非 Literature Service 的 PDF：保留原页 canvas（含图片），阅读器按当前页渲染。 */
+const isLegacyPdfDocument = computed(() =>
+  doc.value?.format === 'pdf' && readerConfig.value?.documentUseLocalAgent !== true);
+const currentPdfPageNumber = computed<number | null>(() => {
+  const page = currentPage.value;
+  if (!page || doc.value?.format !== 'pdf') return null;
+  const fromSegment = page.segments.find((segment) => typeof segment.page === 'number')?.page;
+  if (typeof fromSegment === 'number') return fromSegment;
+  const match = /^pdf-(\d+)/.exec(page.id);
+  return match ? Number(match[1]) : null;
+});
+const showPdfPagePreview = computed(() =>
+  isLegacyPdfDocument.value &&
+  !!loadedSourceFile.value &&
+  viewMode.value !== 'translation' &&
+  currentPdfPageNumber.value !== null);
+const showPdfImagePageHint = computed(() =>
+  isLegacyPdfDocument.value &&
+  !!loadedSourceFile.value &&
+  viewMode.value === 'translation' &&
+  visibleSegments.value.length === 0);
+
+function imagesBeforeSegment(segmentId: string): DocumentImage[] {
+  return (currentPage.value?.images ?? []).filter((image) => image.beforeSegmentId === segmentId);
+}
+const trailingPageImages = computed(() =>
+  (currentPage.value?.images ?? []).filter((image) => !image.beforeSegmentId));
+function epubImageUrl(path: string): string {
+  return epubImageUrls.value.get(path) ?? '';
+}
+
+function disposeEpubAssets(): void {
+  epubAssetUrls?.dispose();
+  epubAssetUrls = null;
+  if (epubImageUrls.value.size) epubImageUrls.value = new Map();
+}
+
+async function refreshEpubImageAssets(): Promise<void> {
+  const request = ++epubAssetRequest;
+  const currentDoc = doc.value;
+  const file = loadedSourceFile.value;
+  disposeEpubAssets();
+  if (!currentDoc || currentDoc.format !== 'epub' || !file || readerConfig.value?.documentUseLocalAgent === true) return;
+  const images = currentDoc.images ?? [];
+  if (!images.length) return;
+  const assets = await loadEpubImageUrls(file, images);
+  if (request !== epubAssetRequest) {
+    assets.dispose();
+    return;
+  }
+  epubAssetUrls = assets;
+  epubImageUrls.value = assets.urls;
+}
+
+watch(
+  [doc, loadedSourceFile, () => readerConfig.value?.documentUseLocalAgent],
+  () => { void refreshEpubImageAssets(); },
+);
+onUnmounted(() => {
+  epubAssetRequest++;
+  disposeEpubAssets();
+});
 
 const builtInDocumentSystemPrompt = computed(() => {
   const base = buildStyledSystemContent(

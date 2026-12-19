@@ -1,4 +1,4 @@
-import type { DocumentSegment, ParsedDocument } from './types';
+import type { DocumentImage, DocumentSegment, ParsedDocument } from './types';
 
 /** 阅读页默认大小：约一万字，且限制片段数量，防止长书一次渲染成超长页面。 */
 export interface DocumentPageOptions {
@@ -14,6 +14,8 @@ export interface DocumentReaderPage {
   /** 逻辑章节标题，供导航与阅读位置提示使用。 */
   sectionTitle: string;
   segments: DocumentSegment[];
+  /** 本页展示的插图（EPUB 原书图片）；其他格式为空数组。 */
+  images: DocumentImage[];
   charCount: number;
 }
 
@@ -56,6 +58,7 @@ function splitGroup(
       title: title + suffix,
       sectionTitle: title,
       segments: chunk,
+      images: [],
       charCount: chunk.reduce((sum, segment) => sum + segment.text.length, 0),
     };
   });
@@ -99,29 +102,118 @@ export function buildDocumentPages(
 ): DocumentReaderPage[] {
   const budget = { ...DEFAULT_PAGE_OPTIONS, ...options };
   const segments = doc.segments;
-  if (!segments.length) return [];
+  if (!segments.length && !(doc.images?.length)) return [];
 
   if (doc.format === 'epub') {
-    const groups: Array<{ path: string; segments: DocumentSegment[] }> = [];
+    interface EpubChapterGroup {
+      path: string;
+      order: number;
+      segments: DocumentSegment[];
+      images: DocumentImage[];
+    }
+    const groupsByPath = new Map<string, EpubChapterGroup>();
+    let fallbackOrder = 0;
     for (const segment of segments) {
       const path = segment.path || segment.contextPath || 'epub-body';
-      const previous = groups[groups.length - 1];
-      if (!previous || previous.path !== path) groups.push({ path, segments: [segment] });
-      else previous.segments.push(segment);
+      let group = groupsByPath.get(path);
+      if (!group) {
+        group = {
+          path,
+          order: segment.chapterIndex ?? fallbackOrder++,
+          segments: [],
+          images: [],
+        };
+        groupsByPath.set(path, group);
+      }
+      group.segments.push(segment);
     }
+    for (const image of doc.images ?? []) {
+      const path = image.chapterPath || 'epub-images';
+      let group = groupsByPath.get(path);
+      if (!group) {
+        group = {
+          path,
+          order: image.chapterIndex ?? fallbackOrder++,
+          segments: [],
+          images: [],
+        };
+        groupsByPath.set(path, group);
+      }
+      group.images.push(image);
+    }
+    const groups = Array.from(groupsByPath.values()).sort((a, b) => a.order - b.order);
 
     const pages: DocumentReaderPage[] = [];
     for (let chapterIndex = 0; chapterIndex < groups.length; chapterIndex++) {
       const group = groups[chapterIndex]!;
       const title = group.segments[0]?.contextPath ||
         headingTitle(group.segments) ||
+        group.images[0]?.chapterTitle ||
         ('第 ' + (chapterIndex + 1) + ' 章');
-      pages.push(...splitGroup(group.segments, title, 'epub-' + chapterIndex, budget));
+      if (!group.segments.length) {
+        // 纯图片章节（封面、插画页）：保留一页，避免插图被分页直接丢弃。
+        pages.push({
+          id: 'epub-' + chapterIndex,
+          title,
+          sectionTitle: title,
+          segments: [],
+          images: group.images,
+          charCount: 0,
+        });
+        continue;
+      }
+      const chapterPages = splitGroup(group.segments, title, 'epub-' + chapterIndex, budget);
+      for (const image of group.images) {
+        let target = chapterPages[chapterPages.length - 1];
+        if (image.beforeSegmentId) {
+          target = chapterPages.find((page) =>
+            page.segments.some((segment) => segment.id === image.beforeSegmentId)) ?? target;
+        }
+        target?.images.push(image);
+      }
+      pages.push(...chapterPages);
     }
     return pages;
   }
 
   if (doc.format === 'pdf') {
+    const pageCount = doc.meta.pageCount;
+    if (typeof pageCount === 'number' && pageCount > 0) {
+      const byPage = new Map<number, DocumentSegment[]>();
+      const unassigned: DocumentSegment[] = [];
+      for (const segment of segments) {
+        if (typeof segment.page === 'number' && segment.page >= 1 && segment.page <= pageCount) {
+          const list = byPage.get(segment.page) ?? [];
+          list.push(segment);
+          byPage.set(segment.page, list);
+        } else {
+          unassigned.push(segment);
+        }
+      }
+      const pages: DocumentReaderPage[] = [];
+      for (let pageNo = 1; pageNo <= pageCount; pageNo++) {
+        const pageSegments = byPage.get(pageNo) ?? [];
+        const title = 'PDF 第 ' + pageNo + ' 页';
+        if (!pageSegments.length) {
+          // 图片页/无文字页也保留分页，阅读器可渲染原页 canvas。
+          pages.push({
+            id: 'pdf-' + pageNo,
+            title,
+            sectionTitle: title,
+            segments: [],
+            images: [],
+            charCount: 0,
+          });
+          continue;
+        }
+        pages.push(...splitGroup(pageSegments, title, 'pdf-' + pageNo, budget));
+      }
+      if (unassigned.length) {
+        pages.push(...splitGroup(unassigned, 'PDF 其余内容', 'pdf-extra', budget));
+      }
+      return pages;
+    }
+
     const groups: Array<{ page: number | undefined; segments: DocumentSegment[] }> = [];
     for (const segment of segments) {
       const pageNumber = segment.page;

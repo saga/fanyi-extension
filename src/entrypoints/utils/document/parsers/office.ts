@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { DocumentSegment, ParsedDocument, SegmentKind } from '../types';
+import type { DocumentImage, DocumentSegment, ParsedDocument, SegmentKind } from '../types';
 import { DEFAULT_MAX_SEGMENT_CHARS, splitLongText } from './text';
 import { decodeEntities, parseHtmlDocument } from './html';
 
@@ -202,7 +202,27 @@ export async function parseEpubDocument(
         .sort();
 
   const segments: DocumentSegment[] = [];
+  const images: DocumentImage[] = [];
   let index = 0;
+  let chapterOrder = 0;
+
+  const findZipImagePath = (baseDir: string, src: string): string | null => {
+    if (/^(?:data:|https?:|\/\/)/i.test(src)) return null;
+    const raw = src.split(/[?#]/, 1)[0] || src;
+    if (!raw) return null;
+    const resolved = resolvePath(baseDir, raw);
+    let decoded = resolved;
+    try {
+      decoded = decodeURIComponent(resolved);
+    } catch {
+      // 某些非规范 EPUB 的路径含有裸百分号；保留 ZIP 内原路径继续查找。
+    }
+    for (const candidate of [decoded, resolved, raw]) {
+      if (candidate && zip.file(candidate)) return candidate;
+    }
+    return null;
+  };
+
   const parseChapter = async (href: string) => {
     // 章节链接可能带 fragment/query；它们不是 ZIP 内部文件名的一部分。
     const resourceHref = href.split(/[?#]/, 1)[0] || href;
@@ -217,15 +237,21 @@ export async function parseEpubDocument(
     if (!file) return null;
 
     const html = await file.async('string');
-    const chapter = parseHtmlDocument(html, { maxSegmentChars: max, fileName: href });
-    if (!chapter.segments.length) return { href, fullPath: decodedPath, chapter, chapterTitle: '' };
-
+    // 图片相对章节 XHTML 所在目录解析；章节路径已包含 OPF 目录前缀。
+    const chapterDir = dirOf(resolvedPath);
+    const chapter = parseHtmlDocument(html, {
+      maxSegmentChars: max,
+      fileName: href,
+      collectImages: true,
+      resolveImagePath: (src) => findZipImagePath(chapterDir, src),
+    });
     const heading = chapter.segments.find((segment) => segment.kind === 'heading');
     const fileTitle = resourceHref.split('/').pop()?.replace(/\.(x?html|xml)$/i, '') ?? '';
     const chapterTitle = (heading?.text || chapter.title || fileTitle || '未命名章节')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 120);
+    if (!chapter.segments.length && !(chapter.images?.length)) return null;
     return { href, fullPath: decodedPath, chapter, chapterTitle };
   };
 
@@ -238,9 +264,13 @@ export async function parseEpubDocument(
 
     // Promise.all 的返回顺序与输入一致，所以并发解压不会打乱 spine 阅读顺序。
     for (const parsed of parsedChapters) {
-      if (!parsed || !parsed.chapter.segments.length) continue;
+      if (!parsed) continue;
+      if (!parsed.chapter.segments.length && !(parsed.chapter.images?.length)) continue;
       if (!title) title = parsed.chapterTitle || parsed.chapter.title;
 
+      const chapterStartIndex = index;
+      const chapterSegmentCount = parsed.chapter.segments.length;
+      const chapterIndex = chapterOrder++;
       for (const segment of parsed.chapter.segments) {
         segments.push({
           ...segment,
@@ -248,8 +278,24 @@ export async function parseEpubDocument(
           index,
           path: parsed.fullPath,
           contextPath: parsed.chapterTitle || parsed.href,
+          chapterIndex,
         });
         index++;
+      }
+      for (const image of parsed.chapter.images ?? []) {
+        const localMatch = image.beforeSegmentId ? /^s(\d+)$/.exec(image.beforeSegmentId) : null;
+        const localIndex = localMatch ? Number(localMatch[1]) : chapterSegmentCount;
+        const hasFollowingSegment = localIndex < chapterSegmentCount;
+        images.push({
+          path: image.path,
+          ...(image.alt ? { alt: image.alt } : {}),
+          chapterPath: parsed.fullPath,
+          chapterTitle: parsed.chapterTitle || parsed.href,
+          chapterIndex,
+          ...(hasFollowingSegment
+            ? { beforeSegmentId: 's' + (chapterStartIndex + localIndex) }
+            : {}),
+        });
       }
     }
     options.onProgress?.(Math.min(offset + batch.length, chapters.length), chapters.length);
@@ -257,12 +303,13 @@ export async function parseEpubDocument(
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 
-  if (!segments.length) warnings.push('未从 EPUB 中提取到正文');
+  if (!segments.length && !images.length) warnings.push('未从 EPUB 中提取到正文');
 
   return {
     format: 'epub',
     title: title || (options.fileName ?? '').replace(/\.[^.]+$/, '') || '未命名作品',
     segments,
+    ...(images.length ? { images } : {}),
     meta: {
       charCount: segments.reduce((n, s) => n + s.text.length, 0),
       segmentCount: segments.length,

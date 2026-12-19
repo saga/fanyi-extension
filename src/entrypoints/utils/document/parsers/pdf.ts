@@ -474,6 +474,7 @@ export async function parsePdfDocument(
       meta: {
         charCount: segments.reduce((n, segment) => n + segment.text.length, 0),
         segmentCount: segments.length,
+        pageCount: total,
         warnings,
       },
     };
