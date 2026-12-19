@@ -101,15 +101,48 @@ describe('classifyNode', () => {
     document.body.innerHTML = '';
   });
 
-  it('treats article with has-sidebar as structural container (not subtree-pruned)', () => {
-    // 404media.co 案例：<article class="... has-sidebar"> 命中 "sidebar" 噪声 token，
+  it('treats article with a real noise class as structural container (not subtree-pruned)', () => {
+    // 404media.co 案例：<article class="... sidebar"> 命中 "sidebar" 噪声 token，
     // 但它是结构性内容容器，不应被整棵剪枝——子树应继续下钻提取正文。
-    document.body.innerHTML = '<article class="post tag-ai has-sidebar"><div class="post__content"><p>Body text.</p></div></article>';
+    document.body.innerHTML = '<article class="post tag-ai sidebar"><div class="post__content"><p>Body text.</p></div></article>';
     const article = document.querySelector('article')!;
     const cls = classifyNode(article);
     expect(cls.nodeNoise).toBe(true);          // 自身命中 noise token
     expect(cls.structuralContainer).toBe(true); // 是结构性内容容器
     expect(cls.subtreePrune).toBe(false);       // 因此不剪子树
+  });
+
+  it('does not treat state modifier tokens (has-toc / has-sidebar) as noise classes', () => {
+    // treasure-deck 幻灯片：<section class="slide layout-columns has-toc active">。
+    // has-toc 表示“该页带目录”，不是目录容器本身；此前被后缀规则误判为 toc 噪声，
+    // 整页 0 块。has-sidebar 同理，只是布局状态声明。
+    for (const cls of ['has-toc', 'with-sidebar', 'no-sidebar']) {
+      const el = document.createElement('div');
+      el.className = cls;
+      el.textContent = 'Container content.';
+      expect(shouldSkipByClass(el)).toBe(false);
+    }
+    const toc = document.createElement('div');
+    toc.className = 'toc';
+    expect(shouldSkipByClass(toc)).toBe(true);
+  });
+
+  it('extracts slide content inside a has-toc container', () => {
+    setupHTML(`
+      <section class="slide layout-columns has-toc active">
+        <header><h1>Slide title</h1></header>
+        <ul>
+          <li>First bullet with enough text to translate.</li>
+        </ul>
+        <p>Body paragraph inside the slide container.</p>
+      </section>
+    `);
+    const blocks = extractBlocks(document);
+    expect(blocks.map((b) => b.text)).toEqual([
+      'Slide title',
+      'First bullet with enough text to translate.',
+      'Body paragraph inside the slide container.',
+    ]);
   });
 
 

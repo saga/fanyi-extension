@@ -511,8 +511,35 @@ function deriveContentScope(
   return scope;
 }
 
+/**
+ * 永远不产出翻译块的子树：代码 / 表格 / 脚本 / 媒体 / 隐藏内容。
+ * 评估根候选覆盖率时若把它们计入分母，代码密集页面（文档站、幻灯片）会因为
+ * walker 按规则跳过这些子树而被误判为「抽取稀疏」，进而拒绝真正的正文根。
+ */
+const NON_TRANSLATABLE_TEXT_SELECTOR = [
+  'script', 'style', 'noscript', 'template',
+  'pre', 'code', 'kbd', 'samp', 'var', 'tt',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption',
+  'svg', 'math', 'canvas', 'iframe', 'video', 'audio', 'object', 'embed',
+  '[hidden]', '[aria-hidden="true"]',
+].join(',');
+
+/** 估算根节点里「可被翻译」的文本长度（剔除不可翻译子树）。 */
+function measureTranslatableTextLength(root: Element): number {
+  try {
+    const clone = root.cloneNode(true) as Element;
+    for (const el of Array.from(clone.querySelectorAll(NON_TRANSLATABLE_TEXT_SELECTOR))) {
+      el.remove();
+    }
+    return (clone.textContent || '').trim().length;
+  } catch {
+    return (root.textContent || '').trim().length;
+  }
+}
+
 function assessArticleRoot(doc: Document, root: Element, pageUrl?: string): RootExtractionAssessment {
   const rootTextLength = (root.textContent || '').trim().length;
+  const translatableTextLength = measureTranslatableTextLength(root);
   const pageTextLength = (doc.body?.textContent || '').trim().length;
   const blockedAncestor = !!root.closest(
     '[hidden], [aria-hidden="true"], [contenteditable]:not([contenteditable="false"])',
@@ -536,13 +563,13 @@ function assessArticleRoot(doc: Document, root: Element, pageUrl?: string): Root
     const extracted = extractBlocks(probe, pageUrl);
     const [usableBlocks] = filterNoiseBlocks(extracted);
     const extractedTextLength = usableBlocks.reduce((sum, block) => sum + block.text.length, 0);
-    const coverage = rootTextLength > 0 ? extractedTextLength / rootTextLength : 0;
+    const coverage = translatableTextLength > 0 ? extractedTextLength / translatableTextLength : 0;
 
     // 两类“有命中但不代表正文成功”的情形：
     // 1. 容器文本很多，但 walker 实际留下的正文很少；
     // 2. 候选只包含整页文本中很小的一点（例如菜单/卡片），而页面其余部分明显更丰富。
     const sparseExtraction =
-      rootTextLength >= 800 && (extractedTextLength < 120 || coverage < 0.1);
+      translatableTextLength >= 800 && (extractedTextLength < 120 || coverage < 0.1);
     const suspiciouslySmallCandidate =
       pageTextLength >= 1800 &&
       rootTextLength < pageTextLength * 0.025 &&
@@ -1224,6 +1251,23 @@ const DATA_ISLAND_SKIP_FIELDS =
 const DATA_ISLAND_MIN_TEXT_LEN = 50;
 
 /**
+ * 明显不是自然语言的字符串：CSS 值、URL、代码片段。
+ * 任意 `application/json` 脚本（图表配置、分析埋点、主题 token）也可能带长字符串，
+ * 例如 ECharts 配置里的 `color-mix(in srgb, var(--deck-fg) 18%, var(--deck-bg))`，
+ * 不能把它当正文抽出来（这种块没有 DOM 节点，也无法回填）。
+ */
+const DATA_ISLAND_NON_PROSE_PATTERNS: readonly RegExp[] = [
+  /^(?:https?:\/\/|data:|mailto:|tel:|\/\/)/i,
+  /\bvar\(--/,
+  /^(?:color-mix|rgba?|hsla?|hwb|oklch|oklab|lab|lch|color|url|calc|min|max|clamp|linear-gradient|radial-gradient|conic-gradient|translate[xyz]?|scale[xyz]?|rotate|skew[xy]?|matrix(?:3d)?|cubic-bezier|steps)\(/i,
+  /^(?:function|const|let|var|return|import|export|class)\b/,
+];
+
+function isNonProseDataIslandString(text: string): boolean {
+  return DATA_ISLAND_NON_PROSE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/**
  * 递归遍历 JSON 数据，提取正文字符串。
  * - 命中 PRIORITY_FIELDS 的字段：长度 ≥ 1 即采集（标题、description 可能短）
  * - 其他字段：长度 ≥ DATA_ISLAND_MIN_TEXT_LEN 才采集（避免短字段污染）
@@ -1243,6 +1287,7 @@ function walkDataIsland(
     if (seen.has(trimmed)) return;
 
     if (fieldName && DATA_ISLAND_SKIP_FIELDS.test(fieldName)) return;
+    if (isNonProseDataIslandString(trimmed)) return;
 
     // 优先字段：短文本也采集（如 description、summary）
     // 其他字段：长度阈值过滤

@@ -51,3 +51,14 @@ dominance）此前因长文 contentCoverage≈0.04 从不触发，修复后长�
 - 浏览器扩展改动需**重新加载扩展**生效（本地改动，非线上部署）。
 - vocal-saga 改动需 `build:lib` + `deploy:cf` 才上线（wrangler OAuth 曾过期，需 `CLOUDFLARE_API_TOKEN` 或 `wrangler login`）。
 - 截至 2026-08-15：两仓累积**未提交 git 改动**较多——vocal-saga 有 Readability-preferred（mapper/contentDetector/scoring/pipeline/types/readability provider + 新测试）**外加本轮翻译 JSON 容错改造**（shared.ts 的 extractJsonContainer、translateApi.ts 容错降级、pipeline.ts 故障隔离、gemini.ts 强制 JSON + deepseek.ts 不抛错）；fanyi-extension 有共享 mapper + ContentRoot + classifyNode + ADR 等。均尚未 commit/push，部署前需先提交并在 vocal-saga 跑 `build:lib` + `deploy:cf`。
+
+## 本机网络与代理（2026-12-19，用户明确要求）
+访问外网（如 raw.githubusercontent.com / opencode 安装脚本）出现 connection reset 时，使用本机代理：
+```sh
+export http_proxy=http://127.0.0.1:10809
+export https_proxy=http://127.0.0.1:10809
+export all_proxy=socks5://127.0.0.1:10809
+export NO_PROXY="localhost,127.0.0.1,::1"
+```
+- 已验证带上述环境变量可正常访问 raw.githubusercontent.com（200）。
+- 本机 `gh api` 也可用于绕过 raw.githubusercontent 被重置的问题。
