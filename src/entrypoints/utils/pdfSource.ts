@@ -36,6 +36,28 @@ function absoluteUrl(value: string, base: string): string | null {
   }
 }
 
+/**
+ * Local PDF opened directly from disk (`file:///.../book.pdf`, optionally with
+ * a `#page=` fragment). Kept separate from `isPdfUrl` so webpage content can
+ * never route a `file://` candidate into the PDF reader.
+ */
+export function isLocalPdfFileUrl(value: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'file:' || parsed.username || parsed.password) return false;
+  let pathname = parsed.pathname;
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    // Keep the encoded path if it is malformed.
+  }
+  return /\.pdf$/i.test(pathname.replace(/\/+$/, ''));
+}
+
 /** URL-shape check. Covers `*.pdf`, `/pdf`, and `/pdf/<paper-id>` (arXiv style). */
 export function isPdfUrl(value: string): boolean {
   const url = absoluteUrl(value, 'https://invalid.local/');

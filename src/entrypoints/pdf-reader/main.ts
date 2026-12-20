@@ -14,7 +14,7 @@ import {
   type PdfLine,
   type PdfParagraph,
 } from '../utils/pdfParagraphs';
-import { isPdfDownloadUrl, isPdfUrl } from '../utils/pdfSource';
+import { isLocalPdfFileUrl, isPdfDownloadUrl, isPdfUrl } from '../utils/pdfSource';
 import type { FetchPdfBinaryResponse, TranslateChunkMessage, TranslateChunkResponse } from '../../types/messages';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -38,8 +38,80 @@ function status(message: string, error = false): void {
   statusNode.classList.toggle('error', error);
 }
 
+const MAX_PDF_BYTES = 30 * 1024 * 1024;
+
+function localPdfFileName(url: string): string | undefined {
+  try {
+    const name = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '');
+    return name || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function isFileSchemeAccessAllowed(): Promise<boolean | null> {
+  const extensionApi = (browser as unknown as { extension?: { isAllowedFileSchemeAccess?: () => Promise<boolean> } }).extension;
+  if (typeof extensionApi?.isAllowedFileSchemeAccess !== 'function') return null;
+  try {
+    return await extensionApi.isAllowedFileSchemeAccess();
+  } catch {
+    return null;
+  }
+}
+
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length, 1024);
+  for (let i = 0; i <= limit - 5; i++) {
+    if (bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44
+      && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2d) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Read a local `file://` PDF from the extension page itself. The background
+ * service worker cannot reliably fetch file:// URLs, and Chrome requires the
+ * user to enable "Allow access to file URLs" for this extension.
+ */
+async function readLocalPdfFile(url: string): Promise<Uint8Array> {
+  const allowed = await isFileSchemeAccessAllowed();
+  if (allowed === false) {
+    throw new Error(
+      '扩展未获得访问本地文件的权限：请在扩展管理页打开本扩展的详细信息，开启“允许访问文件网址”（Allow access to file URLs）后重试；也可以在“文档翻译”页手动选择该 PDF 文件。',
+    );
+  }
+  const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      const buffer = xhr.response as ArrayBuffer | null;
+      if (!buffer || buffer.byteLength === 0) {
+        reject(new Error('本地 PDF 读取失败：文件为空或无法读取。请确认文件仍然存在，并已开启“允许访问文件网址”。'));
+        return;
+      }
+      resolve(new Uint8Array(buffer));
+    };
+    xhr.onerror = () => reject(new Error(
+      '无法读取本地 PDF 文件。请在扩展管理页为本扩展开启“允许访问文件网址”（Allow access to file URLs）后重试，或在“文档翻译”页手动选择该 PDF 文件。',
+    ));
+    xhr.send();
+  });
+  if (bytes.byteLength > MAX_PDF_BYTES) {
+    throw new Error(`PDF exceeds ${MAX_PDF_BYTES} byte limit`);
+  }
+  if (!hasPdfHeader(bytes)) throw new Error('本地文件不是有效的 PDF。');
+  return bytes;
+}
+
 /** Fetch through the background so cookies/session and extension host permissions apply. */
 async function downloadPdf(url: string): Promise<{ data: Uint8Array; fileName?: string }> {
+  if (isLocalPdfFileUrl(url)) {
+    const data = await readLocalPdfFile(url);
+    return { data, fileName: localPdfFileName(url) };
+  }
   const response = await browser.runtime.sendMessage({
     action: 'fetchPdfBinary',
     url,
@@ -95,8 +167,10 @@ function itemsToLines(items: PdfTextItem[]): PdfLine[] {
 }
 
 async function extractPdf(url: string): Promise<void> {
-  if (!isPdfUrl(url) && !isPdfDownloadUrl(url)) throw new Error('不是有效的 HTTP(S) PDF 地址。');
-  status('正在下载并解析 PDF…');
+  if (!isPdfUrl(url) && !isPdfDownloadUrl(url) && !isLocalPdfFileUrl(url)) {
+    throw new Error('不是有效的 HTTP(S) 或本地 PDF 地址。');
+  }
+  status(isLocalPdfFileUrl(url) ? '正在读取并解析本地 PDF…' : '正在下载并解析 PDF…');
   const { data, fileName } = await downloadPdf(url);
   const loadingTask = pdfjs.getDocument({ data, url });
   try {

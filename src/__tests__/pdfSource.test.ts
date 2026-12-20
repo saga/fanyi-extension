@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   findPdfSource,
+  isLocalPdfFileUrl,
   isPdfDownloadUrl,
   isPdfUrl,
   isPdfViewerShell,
@@ -31,6 +32,22 @@ describe('isPdfUrl', () => {
     expect(isPdfUrl('https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=11679527')).toBe(false);
     expect(isPdfUrl('https://example.org/pdf/index.html')).toBe(false);
     expect(isPdfUrl('chrome-extension://abc/index.html')).toBe(false);
+  });
+});
+
+describe('isLocalPdfFileUrl', () => {
+  it('accepts local PDF paths with encoding, query, and page fragments', () => {
+    expect(isLocalPdfFileUrl('file:///Users/me/Downloads/Build%20a%20Reasoning%20Model%20(1).pdf')).toBe(true);
+    expect(isLocalPdfFileUrl('file:///Users/me/paper.PDF#page=3')).toBe(true);
+    expect(isLocalPdfFileUrl('file:///C:/Users/me/report.pdf?download=1')).toBe(true);
+  });
+
+  it('rejects non-file URLs, non-PDF local files, and malformed values', () => {
+    expect(isLocalPdfFileUrl('https://example.org/paper.pdf')).toBe(false);
+    expect(isLocalPdfFileUrl('file:///Users/me/notes.txt')).toBe(false);
+    expect(isLocalPdfFileUrl('file:///Users/me/paper.pdf.exe')).toBe(false);
+    expect(isLocalPdfFileUrl('javascript:alert(1)')).toBe(false);
+    expect(isLocalPdfFileUrl('not a url')).toBe(false);
   });
 });
 
@@ -200,6 +217,7 @@ describe('PDF routing has no site hardcode', () => {
     expect(popup).not.toContain('arxiv.org');
     expect(popup).toContain("{ action: 'findPdfSource' }");
     expect(popup).toContain('isPdfUrl(currentUrl)');
+    expect(popup).toContain('isLocalPdfFileUrl(currentUrl)');
   });
 
   it('pdf reader accepts arbitrary PDF URLs and fetches bytes through background', () => {
@@ -211,6 +229,18 @@ describe('PDF routing has no site hardcode', () => {
     expect(reader).toContain("action: 'fetchPdfBinary'");
     expect(reader).toContain('isPdfUrl(url)');
     expect(reader).toContain('!isPdfDownloadUrl(url)');
+    expect(reader).toContain('isLocalPdfFileUrl(url)');
+  });
+
+  it('pdf reader reads local file:// PDFs when file URL access is enabled', () => {
+    const reader = fs.readFileSync(
+      path.join(repoRoot, 'src/entrypoints/pdf-reader/main.ts'),
+      'utf-8',
+    );
+    const config = fs.readFileSync(path.join(repoRoot, 'wxt.config.ts'), 'utf-8');
+    expect(reader).toContain('isAllowedFileSchemeAccess');
+    expect(reader).toContain('允许访问文件网址');
+    expect(config).toContain("'file:///*'");
   });
 
   it('routes viewer shells to the reader before DOM translation or iframe fallback', () => {

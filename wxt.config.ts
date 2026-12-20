@@ -40,6 +40,7 @@ export default defineConfig({
         'webRequest',
         'webRequestBlocking',
         '<all_urls>',
+        'file:///*',
       ];
       // Optional Firefox desktop Containers support; Android may not expose this API.
       // 页面控制需要的 Cookie / 网络监听权限在安装时一次性授予，不再逐项弹窗。
@@ -71,7 +72,8 @@ export default defineConfig({
         'webRequest',
       ];
       // 页面控制需要的 Cookie / 网络监听权限在安装时一次性授予，不再逐项弹窗。
-      manifest.host_permissions = ['<all_urls>'];
+      // file:///* 用于把本地打开的 PDF 送入自带阅读器（仍需用户在扩展详情页开启“允许访问文件网址”）。
+      manifest.host_permissions = ['<all_urls>', 'file:///*'];
       manifest.commands = {
         'translate-page': {
           suggested_key: {
