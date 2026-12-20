@@ -2,6 +2,7 @@ export type TranslationMode = 'bilingual';
 
 import { logger } from '../../utils/logger';
 import { validateBlockMapping } from './mappingValidator';
+import { applyQuoteDisplay, QUOTE_BLOCK_CLASS, structuredBlockText } from './quoteDisplay';
 
 /**
  * Wrap translation around an element without destroying its existing children.
@@ -26,6 +27,7 @@ export function applyBlockTranslation(
   }
 
   const originalText = node.textContent || '';
+  const structuredOriginalText = structuredBlockText(node);
   node.classList.add('fanyi-translated');
   node.dataset.originalText = originalText;
 
@@ -72,6 +74,10 @@ export function applyBlockTranslation(
 
   node.appendChild(originalSpan);
   node.appendChild(translationSpan);
+
+  // Forums (Reddit / Hacker News): quotes use a lighter font colour than the
+  // commenter's own text. Runs after the original children have been preserved.
+  applyQuoteDisplay(node, translationSpan, structuredOriginalText, translatedText);
 }
 
 export function restoreBlock(node: HTMLElement): void {
@@ -109,6 +115,7 @@ export function restoreBlock(node: HTMLElement): void {
   }
   node.classList.remove('fanyi-translated');
   node.classList.remove('fanyi-missing');
+  node.classList.remove(QUOTE_BLOCK_CLASS);
   node.removeAttribute('title');
   delete node.dataset.originalText;
 }
@@ -154,6 +161,7 @@ export function cleanupTranslationMarks(): void {
     }
     el.querySelector('.fanyi-translation, .fanyi-inline-translation')?.remove();
     el.classList.remove('fanyi-translated');
+    el.classList.remove(QUOTE_BLOCK_CLASS);
     delete el.dataset.originalText;
   }
   for (const node of Array.from(document.querySelectorAll('.fanyi-missing'))) {

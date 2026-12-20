@@ -5,6 +5,7 @@ import {
   toggleBlockTranslation,
 } from '../entrypoints/utils/translationDisplay';
 import { logger } from '../utils/logger';
+import { getStyles } from '../entrypoints/content/styles';
 
 function createP(text: string): HTMLParagraphElement {
   const p = document.createElement('p');
@@ -103,6 +104,92 @@ describe('applyBlockTranslation', () => {
       expect(translation?.textContent).toBe('请阅读本指南');
     });
 
+  });
+});
+
+describe('forum quote display', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('marks paragraph translations inside blockquote as lighter quote text', () => {
+    document.body.innerHTML = `
+      <div class="md">
+        <blockquote><p>Quoted parent comment</p></blockquote>
+        <p>My own reply</p>
+      </div>
+    `;
+    const quoted = document.querySelector('blockquote p') as HTMLElement;
+    const own = document.querySelector('.md > p') as HTMLElement;
+
+    applyBlockTranslation(quoted, '被引用的原评论');
+    applyBlockTranslation(own, '我自己的回复');
+
+    expect(quoted.classList.contains('fanyi-quote')).toBe(true);
+    expect(own.classList.contains('fanyi-quote')).toBe(false);
+    expect(quoted.querySelector('.fanyi-translation')?.textContent).toBe('被引用的原评论');
+  });
+
+  it('styles a direct blockquote block as a quote', () => {
+    const quote = document.createElement('blockquote');
+    quote.textContent = 'A quoted line from a forum';
+    applyBlockTranslation(quote, '论坛里的一句引文');
+
+    expect(quote.classList.contains('fanyi-quote')).toBe(true);
+    expect(quote.querySelector('.fanyi-translation')?.textContent).toBe('论坛里的一句引文');
+  });
+
+  it('splits Hacker News ">" quotes from the commenter own text', () => {
+    const comment = document.createElement('div');
+    comment.className = 'commtext c00';
+    comment.innerHTML = '&gt; quoted paragraph from another user<p>My own reply paragraph.</p>';
+
+    applyBlockTranslation(comment, '引用其他用户的段落\n\n我自己的回复段落。');
+
+    const translation = comment.querySelector('.fanyi-translation') as HTMLElement;
+    const quoteSpan = translation.querySelector('.fanyi-quote-text');
+    expect(quoteSpan?.textContent).toBe('引用其他用户的段落');
+    expect(translation.textContent).toBe('引用其他用户的段落\n\n我自己的回复段落。');
+    expect(comment.classList.contains('fanyi-quote')).toBe(false);
+  });
+
+  it('uses preserved ">" markers in Hacker News translations', () => {
+    const comment = document.createElement('div');
+    comment.className = 'commtext c00';
+    comment.innerHTML = '&gt; quoted text<p>own text</p>';
+
+    applyBlockTranslation(comment, '> 引用的内容\n\n自己的内容');
+
+    const translation = comment.querySelector('.fanyi-translation') as HTMLElement;
+    expect(translation.querySelector('.fanyi-quote-text')?.textContent).toBe('> 引用的内容');
+    expect(translation.textContent).toBe('> 引用的内容\n\n自己的内容');
+  });
+
+  it('marks an all-quote Hacker News comment as quote and restores cleanly', () => {
+    const comment = document.createElement('div');
+    comment.className = 'commtext c00';
+    comment.innerHTML = '&gt; only quoted line';
+
+    applyBlockTranslation(comment, '只有引用的一行');
+    expect(comment.classList.contains('fanyi-quote')).toBe(true);
+
+    restoreBlock(comment);
+    expect(comment.classList.contains('fanyi-quote')).toBe(false);
+    expect(comment.textContent).toBe('> only quoted line');
+  });
+
+  it('does not mark ordinary non-forum paragraphs that start with a comparison symbol', () => {
+    const p = document.createElement('p');
+    p.textContent = '> This is an ordinary article paragraph';
+    applyBlockTranslation(p, '这是一段普通文章段落');
+    expect(p.classList.contains('fanyi-quote')).toBe(false);
+  });
+
+  it('defines lighter quote colours in injected styles', () => {
+    const css = getStyles(false);
+    expect(css).toContain('.fanyi-quote .fanyi-translation');
+    expect(css).toContain('.fanyi-quote-text');
+    expect(css).toContain('color-mix(in srgb, currentColor 60%, transparent)');
   });
 });
 

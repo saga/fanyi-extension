@@ -72,6 +72,17 @@ export function getStyles(isMobile: boolean): string {
       /* 译文与原文之间留间距 */
       margin-top: 0.3em !important;
     }
+    /*
+     * 论坛引用（Reddit blockquote、Hacker News 的 ">" 引用段等）：
+     * 自己的发言沿用正常前景色，引文用更浅的灰色。color-mix 以继承色为基准，
+     * 在浅色/深色主题下都会比正文更淡；不支持时回退到浅灰。
+     */
+    .fanyi-quote .fanyi-original,
+    .fanyi-quote .fanyi-translation,
+    .fanyi-quote-text {
+      color: #6b7280 !important;
+      color: color-mix(in srgb, currentColor 60%, transparent) !important;
+    }
     /* 未翻译成功的段落：黄色高亮 + help 光标，鼠标悬停时由 title 提示原因。 */
     .fanyi-missing {
       background: linear-gradient(transparent 60%, rgba(255, 215, 0, 0.35) 60%);

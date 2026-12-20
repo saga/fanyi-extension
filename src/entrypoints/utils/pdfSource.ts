@@ -112,6 +112,167 @@ export function pdfRawUrlFromFilePage(value: string): string | null {
   return isPdfUrl(parsed.href) ? parsed.href : null;
 }
 
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt);/gi, (match, entity: string) => {
+    const key = entity.toLowerCase();
+    if (key === 'amp') return '&';
+    if (key === 'quot') return '"';
+    if (key === 'apos') return "'";
+    if (key === 'lt') return '<';
+    if (key === 'gt') return '>';
+    if (key.startsWith('#x')) {
+      const code = Number.parseInt(key.slice(2), 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+    if (key.startsWith('#')) {
+      const code = Number.parseInt(key.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+    return match;
+  });
+}
+
+function parseTagAttributes(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const source = tag.replace(/^<\s*[a-zA-Z0-9:-]+/, '').replace(/\/?>\s*$/, '');
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source)) !== null) {
+    const name = match[1]!.toLowerCase();
+    if (attrs[name] !== undefined) continue;
+    attrs[name] = decodeHtmlEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return attrs;
+}
+
+function normalizePdfCandidate(raw: string, baseUrl: string): string | null {
+  if (!raw) return null;
+  const decoded = decodeHtmlEntities(raw).trim().replace(/\\\//g, '/');
+  if (!decoded || /^(?:data|javascript|about|blob):/i.test(decoded)) return null;
+  try {
+    const resolved = new URL(decoded, baseUrl);
+    if ((resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
+      || resolved.username || resolved.password) {
+      return null;
+    }
+    resolved.hash = '';
+    return resolved.href;
+  } catch {
+    return null;
+  }
+}
+
+function sameSiteHost(a: string, b: string): boolean {
+  const tail = (host: string): string => host.split('.').slice(-2).join('.');
+  return tail(a) === tail(b);
+}
+
+function scorePdfCandidate(candidate: string, baseUrl: string): number {
+  let score = 0;
+  try {
+    const cand = new URL(candidate);
+    const base = new URL(baseUrl);
+    if (cand.hostname === base.hostname) score += 30;
+    else if (sameSiteHost(cand.hostname, base.hostname)) score += 20;
+
+    const candPath = decodeURIComponent(cand.pathname).toLowerCase();
+    const baseSegments = decodeURIComponent(base.pathname)
+      .toLowerCase()
+      .split('/')
+      .filter((segment) => segment.length >= 4);
+    for (const segment of baseSegments) {
+      const core = segment.replace(/\.(?:pdf|html?|php|jsp|aspx?)$/i, '');
+      if (core.length >= 4 && candPath.includes(core)) {
+        score += 25;
+        break;
+      }
+    }
+    if (/\.pdf$/i.test(cand.pathname)) score += 5;
+  } catch {
+    return -1;
+  }
+  return score;
+}
+
+/**
+ * Mine the real PDF URL out of an HTML wrapper returned for a PDF-looking URL.
+ *
+ * Some readers serve their own HTML viewer at `/pdf/<id>` and load the actual
+ * PDF from an asset host (sometimes only referenced inside an inline script).
+ * Prefer standard metadata/embed declarations, then scan URL strings, scoring
+ * candidates that share the page's host or document id to avoid unrelated PDFs.
+ */
+export function extractPdfUrlFromHtml(html: string, baseUrl: string): string | null {
+  const candidates = new Map<string, { score: number; order: number }>();
+  let order = 0;
+  const add = (raw: string, baseScore: number, requirePdfShape: boolean): void => {
+    const normalized = normalizePdfCandidate(raw, baseUrl);
+    if (!normalized || normalized === baseUrl) return;
+    if (requirePdfShape && !isPdfUrl(normalized) && !isPdfDownloadUrl(normalized)) return;
+    const score = baseScore + scorePdfCandidate(normalized, baseUrl);
+    if (score < 0) return;
+    const existing = candidates.get(normalized);
+    if (!existing || score > existing.score) {
+      candidates.set(normalized, { score, order: existing?.order ?? order++ });
+    }
+  };
+
+  const tagRe = /<(meta|link|iframe|embed|object|a)\b[^>]*>/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = tagRe.exec(html)) !== null) {
+    const tagName = tagMatch[1]!.toLowerCase();
+    const attrs = parseTagAttributes(tagMatch[0]);
+    if (tagName === 'meta') {
+      const name = (attrs.name || attrs.property || '').toLowerCase();
+      if (name === 'citation_pdf_url' || name === 'eprints.document_url') {
+        add(attrs.content || '', 100, false);
+      }
+      if ((attrs['http-equiv'] || '').toLowerCase() === 'refresh') {
+        const refresh = /url\s*=\s*([^;]+)/i.exec(attrs.content || '')?.[1];
+        if (refresh) add(refresh.replace(/^['"]|['"]$/g, ''), 80, false);
+      }
+      continue;
+    }
+    if (tagName === 'link') {
+      const rel = (attrs.rel || '').toLowerCase();
+      const type = (attrs.type || '').toLowerCase();
+      if (type.includes('pdf') || (rel.includes('alternate') && isPdfUrl(attrs.href || ''))) {
+        add(attrs.href || '', 90, false);
+      }
+      continue;
+    }
+    if (tagName === 'iframe' || tagName === 'embed' || tagName === 'object') {
+      const raw = tagName === 'object' ? (attrs.data || '') : (attrs.src || attrs.data || '');
+      const type = (attrs.type || '').toLowerCase();
+      if (raw && (type.includes('pdf') || isPdfUrl(raw) || isPdfDownloadUrl(raw))) {
+        add(raw, 85, !type.includes('pdf'));
+      }
+      continue;
+    }
+    if (tagName === 'a' && attrs.href) {
+      add(attrs.href, 45, true);
+    }
+  }
+
+  // Inline scripts / JSON state may hold the PDF URL as a string, sometimes
+  // with escaped slashes. Scan those URLs as a fallback.
+  const searchable = html.replace(/\\\//g, '/');
+  const absoluteRe = /(?:https?:)?\/\/[^\s"'`<>()\\]+?\.pdf(?:\?[^\s"'`<>()\\]*)?/gi;
+  let urlMatch: RegExpExecArray | null;
+  while ((urlMatch = absoluteRe.exec(searchable)) !== null) {
+    add(urlMatch[0], 40, true);
+  }
+  const relativeRe = /["'`](\/[^"'`\s<>()\\]+?\.pdf(?:\?[^"'`\s<>()\\]*)?)["'`]/gi;
+  while ((urlMatch = relativeRe.exec(searchable)) !== null) {
+    add(urlMatch[1]!, 35, true);
+  }
+
+  const ranked = Array.from(candidates.entries())
+    .map(([candidate, meta]) => ({ candidate, ...meta }))
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+  return ranked[0]?.candidate ?? null;
+}
+
 /**
  * A document-viewer shell is an HTML page whose own title is a PDF filename
  * and which embeds a viewer iframe (Google Drive `/file/d/<id>/view`, hosted

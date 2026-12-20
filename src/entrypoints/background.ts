@@ -45,7 +45,7 @@ import type {
   SetHighlightModeResponse,
   PageContext,
 } from '../types/messages';
-import { isPdfDownloadUrl, isPdfUrl, pdfRawUrlFromFilePage } from './utils/pdfSource';
+import { extractPdfUrlFromHtml, isPdfDownloadUrl, isPdfUrl, pdfRawUrlFromFilePage } from './utils/pdfSource';
 import { MAX_CSS_SHEET_BYTES } from './utils/cssSnapshotLimits';
 import { buildChatSystem, chatStream, type ChatMessage } from './service/chat';
 import { validateChatApiSettings } from './service/chatApi';
@@ -646,18 +646,22 @@ export default defineBackground({
         if (/text\/html/i.test(response.headers.get('content-type') || '')) {
           const html = await response.text();
           const retryUrl = new URL(url.href);
-          let canRetry = false;
+          const retryCandidates: string[] = [];
+          const addRetryCandidate = (candidate: string | null | undefined): void => {
+            if (!candidate || candidate === url.href || retryCandidates.includes(candidate)) return;
+            retryCandidates.push(candidate);
+          };
 
           if (retryUrl.searchParams.get('dl') === '0') {
             retryUrl.searchParams.set('dl', '1');
-            canRetry = true;
+            addRetryCandidate(retryUrl.href);
           } else if (isPdfDownloadUrl(url.href)) {
             const confirm = /(?:[?&]|&amp;)confirm=([^&"'\s]+)/i.exec(html)?.[1];
             if (confirm) {
               const uuid = /(?:[?&]|&amp;)uuid=([^&"'\s]+)/i.exec(html)?.[1];
               retryUrl.searchParams.set('confirm', decodeURIComponent(confirm));
               if (uuid) retryUrl.searchParams.set('uuid', decodeURIComponent(uuid));
-              canRetry = true;
+              addRetryCandidate(retryUrl.href);
             }
           } else {
             // GitHub/GitLab-style `/blob/...pdf` file pages are HTML; request
@@ -665,23 +669,43 @@ export default defineBackground({
             const rawUrl = pdfRawUrlFromFilePage(url.href);
             if (rawUrl) {
               retryUrl.href = rawUrl;
-              canRetry = true;
+              addRetryCandidate(retryUrl.href);
             }
           }
 
-          if (!canRetry) {
+          // Some PDF readers serve an HTML viewer at `/pdf/<id>` and load the
+          // real PDF from an asset URL (often declared in metadata/embeds or
+          // referenced inside an inline script). Mine that URL from the HTML.
+          addRetryCandidate(extractPdfUrlFromHtml(html, response.url || url.href));
+
+          if (retryCandidates.length === 0) {
             sendResponse({ success: false, error: 'PDF download returned an HTML page instead of the file' });
             return;
           }
-          response = await fetch(retryUrl.href, {
-            signal: controller.signal,
-            credentials: 'include',
-            redirect: 'follow',
-          });
-          if (/text\/html/i.test(response.headers.get('content-type') || '')) {
+          let retryResponse: Response | null = null;
+          for (const candidate of retryCandidates) {
+            let candidateResponse: Response;
+            try {
+              candidateResponse = await fetch(candidate, {
+                signal: controller.signal,
+                credentials: 'include',
+                redirect: 'follow',
+              });
+            } catch (error) {
+              if (controller.signal.aborted) throw error;
+              continue;
+            }
+            if (/text\/html/i.test(candidateResponse.headers.get('content-type') || '')) {
+              continue;
+            }
+            retryResponse = candidateResponse;
+            break;
+          }
+          if (!retryResponse) {
             sendResponse({ success: false, error: 'PDF download returned an HTML page instead of the file' });
             return;
           }
+          response = retryResponse;
         }
         const declared = Number(response.headers.get('content-length') || 0);
         if (declared > MAX_PDF_BYTES) {

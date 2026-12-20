@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  extractPdfUrlFromHtml,
   findPdfSource,
   isLocalPdfFileUrl,
   isPdfDownloadUrl,
@@ -87,6 +88,53 @@ describe('pdfRawUrlFromFilePage', () => {
     expect(pdfRawUrlFromFilePage('https://github.com/o/r/tree/main')).toBeNull();
     expect(pdfRawUrlFromFilePage('https://example.com/blob/main/report.html')).toBeNull();
     expect(pdfRawUrlFromFilePage('not a url')).toBeNull();
+  });
+});
+
+describe('extractPdfUrlFromHtml', () => {
+  it('mines the real PDF asset URL from an HTML viewer inline script', () => {
+    const html = `<!doctype html><html><body>
+      <div id="root"></div>
+      <script>
+        (function(){ (self.alphaxivFastPdfMap||=new Map,"https://pdfs.assets.alphaxiv.org/2604.03986v1.pdf") })
+      </script>
+    </body></html>`;
+    expect(extractPdfUrlFromHtml(html, 'https://www.alphaxiv.org/pdf/2604.03986'))
+      .toBe('https://pdfs.assets.alphaxiv.org/2604.03986v1.pdf');
+  });
+
+  it('prefers citation_pdf_url metadata and resolves HTML entities', () => {
+    const html = `
+      <meta content="/download/file.pdf?id=42&amp;token=abc" name="citation_pdf_url">
+      <a href="/brochure.pdf">Brochure</a>
+    `;
+    expect(extractPdfUrlFromHtml(html, 'https://journal.example.org/article/123'))
+      .toBe('https://journal.example.org/download/file.pdf?id=42&token=abc');
+  });
+
+  it('uses PDF iframe/embed declarations', () => {
+    expect(extractPdfUrlFromHtml(
+      '<iframe src="/viewer/paper.pdf"></iframe>',
+      'https://papers.example.org/view/paper',
+    )).toBe('https://papers.example.org/viewer/paper.pdf');
+    expect(extractPdfUrlFromHtml(
+      '<embed type="application/pdf" src="/stream?id=99">',
+      'https://papers.example.org/view/99',
+    )).toBe('https://papers.example.org/stream?id=99');
+  });
+
+  it('ranks document-related candidates above unrelated PDFs', () => {
+    const html = `
+      <a href="/marketing/brochure.pdf">Brochure</a>
+      <script>window.__PAPER__="/assets/2604.03986v2.pdf"</script>
+    `;
+    expect(extractPdfUrlFromHtml(html, 'https://reader.example.org/pdf/2604.03986'))
+      .toBe('https://reader.example.org/assets/2604.03986v2.pdf');
+  });
+
+  it('returns null when the HTML contains no PDF candidate', () => {
+    expect(extractPdfUrlFromHtml('<html><body>Challenge</body></html>', 'https://example.org/x.pdf'))
+      .toBeNull();
   });
 });
 
@@ -268,6 +316,7 @@ describe('PDF routing has no site hardcode', () => {
       'utf-8',
     );
     expect(background).toContain('pdfRawUrlFromFilePage(url.href)');
+    expect(background).toContain('extractPdfUrlFromHtml(html, response.url || url.href)');
     expect(background.match(/text\\\/html/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });
