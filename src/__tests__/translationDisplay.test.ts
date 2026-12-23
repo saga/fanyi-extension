@@ -185,6 +185,18 @@ describe('forum quote display', () => {
     expect(p.classList.contains('fanyi-quote')).toBe(false);
   });
 
+  it('keeps newlines in forum comment translations and styles .fanyi-translation with pre-line', () => {
+    const comment = document.createElement('div');
+    comment.className = 'commtext c00';
+    comment.innerHTML = 'First line of comment.<br><br>Second line with details.<p>Third paragraph of the comment body.</p>';
+    const translated = '评论第一行。\n\n带细节的评论第二行。\n\n评论第三段正文。';
+    applyBlockTranslation(comment, translated);
+
+    const translation = comment.querySelector('.fanyi-translation') as HTMLElement;
+    expect(translation.textContent).toBe(translated);
+    expect(getStyles(false)).toMatch(/\.fanyi-translation\s*\{[^}]*white-space:\s*pre-line\s*!important/);
+  });
+
   it('defines lighter quote colours in injected styles', () => {
     const css = getStyles(false);
     expect(css).toContain('.fanyi-quote .fanyi-translation');

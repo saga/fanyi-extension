@@ -93,4 +93,20 @@ describe('Hacker News extraction regressions', () => {
     expect(root.querySelector(`[data-fanyi-block-id="${comment!.id}"]`)?.className).toContain('commtext');
     expect(root.querySelector('#noise [data-fanyi-block-id]')).toBeNull();
   });
+  it('preserves <br> line breaks and <p> paragraph breaks inside div.commtext', () => {
+    document.body.innerHTML = `
+      <table>
+        <tr><td>
+          <div class="comment"><div class="commtext c00">I don't think this is a comprehensive list. Other low hanging fruit I can think of would include:<br><br>- Warring States period: distributed AI capabilities destabilize current hegemons and autonomous weapons proliferate.<p>- Empire: a single power uses its superior AI capabilities to dominate a large portion of the globe.<br>Continues on the next line after a single break.</p></div></div>
+        </td></tr>
+      </table>
+    `;
+
+    const blocks = extractBlocks(document, HN_URL);
+    const comment = blocks.find((b) => b.text.includes('comprehensive list'));
+    expect(comment).toBeDefined();
+    expect(comment!.text).toContain('would include:\n\n- Warring States period:');
+    expect(comment!.text).toContain('proliferate.\n\n- Empire:');
+    expect(comment!.text).toContain('globe.\nContinues on the next line');
+  });
 });

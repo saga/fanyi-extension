@@ -71,6 +71,8 @@ export function getStyles(isMobile: boolean): string {
       order: 1 !important;
       /* 译文与原文之间留间距 */
       margin-top: 0.3em !important;
+      /* 保留模型译文中的换行/空行（HN 列表项、论坛多段评论），不糊成一整段 */
+      white-space: pre-line !important;
     }
     /*
      * 论坛引用（Reddit blockquote、Hacker News 的 ">" 引用段等）：

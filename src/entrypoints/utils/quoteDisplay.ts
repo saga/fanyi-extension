@@ -86,6 +86,10 @@ export function structuredBlockText(node: Node): string {
       }
       if (child.nodeType !== Node.ELEMENT_NODE) continue;
       const el = child as Element;
+      if (el.tagName === 'BR') {
+        if (out && !out.endsWith('\n')) out += '\n';
+        continue;
+      }
       const isBlock = BLOCK_TAGS.has(el.tagName);
       if (isBlock) ensureParagraphBreak();
       visit(el);

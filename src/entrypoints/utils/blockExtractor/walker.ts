@@ -394,11 +394,17 @@ function collectTextExcluding(
     if (child.nodeType !== Node.ELEMENT_NODE) continue;
     const childEl = child as Element;
     if (matchesAnySelector(childEl, selectors)) continue;
+    // <br> 是显式换行（HN 评论里常以 <p> 分段 + <br> 分行），textContent 不含它，
+    // 不补 '\n' 会把多行/列表合并成一句话。
+    const childTag = childEl.tagName.toLowerCase();
+    if (childTag === 'br') {
+      out.push('\n');
+      continue;
+    }
     // 块级子元素之间补一个空行。
     // `textContent` 会把 `<p>a</p><p>b</p>` 拼成 "ab"；对「整块抓取的多段容器」
     // （站点 blockSelectors，如 HN 的 div.commtext）必须保留段落边界，
     // 否则译文会糊成一整段。只在剔除路径生效，快路径行为不变。
-    const childTag = childEl.tagName.toLowerCase();
     if (out.length > 0 && (DIRECT_SET.has(childTag) || isParagraphLikeElement(childEl, pageUrl))) {
       out.push('\n\n');
     }
@@ -425,7 +431,8 @@ function getBlockText(
   if (!selectors) return normalizeBlockText(el.textContent ?? '');
   const parts: string[] = [];
   collectTextExcluding(el, selectors, parts, pageUrl);
-  return normalizeBlockText(parts.join(''));
+  // <br><br> 与 <p> 边界相邻时可能叠出 3+ 个换行，收敛为空行段落间距。
+  return normalizeBlockText(parts.join('')).replace(/\n{3,}/g, '\n\n');
 }
 
 // =============================================================================
