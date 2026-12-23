@@ -24,9 +24,9 @@
   },
   "dependencies": {
     "@wxt-dev/storage": "^1.4.0",
-    "compromise": "^14.21.0",
-    "element-plus": "^2.14.9",
-    "vue": "^3.5.47",
+    "compromise": "^14.22.0",
+    "element-plus": "^2.14.10",
+    "vue": "^3.5.48",
     "webextension-polyfill": "^0.12.0",
     "@mozilla/readability": "^0.6.0",
     "jszip": "^3.10.2",
@@ -41,10 +41,10 @@
     "jsdom": "^31.0.1",
     "playwright": "^1.62.1",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2",
-    "typescript-tsgo": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2",
-    "vitest": "^4.1.6",
-    "vue-tsc": "^3.4.0",
+    "typescript": "7.1.2",
+    "typescript-tsgo": "npm:typescript-native-bridge@6.0.3-tsgo.7.1.2.bridge.2",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.4",
     "wxt": "^0.21.5"
   }
 }

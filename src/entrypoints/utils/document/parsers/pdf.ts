@@ -4,13 +4,12 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { DocumentSegment, ParsedDocument, SegmentKind } from '../types';
 import { DEFAULT_MAX_SEGMENT_CHARS, splitLongText } from './text';
-
-interface PdfTextItem {
-  str: string;
-  transform: number[];
-  height: number;
-  width?: number;
-}
+import {
+  groupPdfItemsIntoLines,
+  orderPdfLinesForReading,
+  type PdfLayoutLine,
+  type PdfTextItem,
+} from '../../pdfLayout';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -22,12 +21,7 @@ export interface ParsePdfOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-interface Atom { text: string; x: number; y: number; width: number; height: number; }
-interface Line {
-  y: number; x: number; right: number; height: number; text: string;
-  /** 0/1 为检测到的正文栏，-1 为疑似跨栏标题；未检测出分栏时全为 0。 */
-  column: number; pageHeight: number;
-}
+type Line = PdfLayoutLine;
 interface ParsedPage { pageNo: number; width: number; height: number; lines: Line[]; }
 
 function isTextItem(item: unknown): item is PdfTextItem {
@@ -44,180 +38,6 @@ function median(values: number[], fallback: number): number {
   if (sorted.length % 2) return current;
   const previous = sorted[middle - 1] ?? current;
   return (previous + current) / 2;
-}
-
-function toAtom(item: PdfTextItem): Atom | null {
-  const text = item.str.replace(/\u0000/g, '').replace(/[\t\u00a0 ]+/g, ' ').trim();
-  // PDF.js transform 类型本身是 number[]，索引访问在 strict/noUncheckedIndexedAccess 下可为 undefined。
-  // 无有效坐标的 text item 直接丢弃，不让 undefined 进入后续几何计算。
-  const x = item.transform[4] ?? Number.NaN;
-  const y = item.transform[5] ?? Number.NaN;
-  const height = item.height || Math.abs(item.transform[3] || 0) || 10;
-  if (!text || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  // PDF.js 的 width 通常可靠；测试夹具/异常 PDF 缺失 width 时以平均字宽估算。
-  const width = Number.isFinite(item.width) && (item.width as number) > 0
-    ? item.width as number
-    : Math.max(height * 0.25, Array.from(text).length * height * 0.5);
-  return { text, x, y, width, height };
-}
-
-/** 相同基线的文字项依照 x 排列；明显跨越空白槽的片段先拆开，供双栏判定。 */
-function groupIntoLines(items: PdfTextItem[], pageHeight: number): Line[] {
-  const atoms = items.map(toAtom).filter((atom): atom is Atom => atom !== null)
-    .sort((a, b) => b.y - a.y || a.x - b.x);
-  const rows: Atom[][] = [];
-
-  for (const atom of atoms) {
-    const current = rows[rows.length - 1];
-    const rowHeight = current?.reduce((height, entry) => Math.max(height, entry.height), 0) ?? atom.height;
-    const rowY = current?.length ? median(current.map((entry) => entry.y), atom.y) : atom.y;
-    if (current && Math.abs(rowY - atom.y) <= Math.max(atom.height, rowHeight) * 0.48) {
-      current.push(atom);
-    } else {
-      rows.push([atom]);
-    }
-  }
-
-  const lines: Line[] = [];
-  for (const row of rows) {
-    row.sort((a, b) => a.x - b.x);
-    let fragment: Atom[] = [];
-    const flushFragment = () => {
-      if (!fragment.length) return;
-      const first = fragment[0] as Atom;
-      let text = first.text;
-      let right = first.x + first.width;
-      let height = first.height;
-      let x = first.x;
-      for (let i = 1; i < fragment.length; i++) {
-        const atom = fragment[i] as Atom;
-        const previousText = text.trimEnd();
-        const nextText = atom.text.trimStart();
-        const gap = atom.x - right;
-        const previousChar = Array.from(previousText).at(-1) ?? '';
-        const nextChar = Array.from(nextText)[0] ?? '';
-        const noSpaceScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-        const punctuationStart = /^[,.;:!?，。；：！？、)】》」』〕］｝]/u.test(nextText);
-        const needsSpace = gap > Math.max(1, Math.min(atom.height, height) * 0.12) &&
-          previousChar && nextChar && !/\s/u.test(previousChar) &&
-          !punctuationStart && !(noSpaceScript.test(previousChar) && noSpaceScript.test(nextChar));
-        if (needsSpace) text += ' ';
-        text += nextText;
-        right = Math.max(right, atom.x + atom.width);
-        height = Math.max(height, atom.height);
-        x = Math.min(x, atom.x);
-      }
-      lines.push({
-        y: median(fragment.map((atom) => atom.y), first.y),
-        x, right, height,
-        text: text.replace(/[ \t]+/g, ' ').trim(),
-        column: 0,
-        pageHeight,
-      });
-      fragment = [];
-    };
-
-    let rightEdge: number | null = null;
-    let previousHeight = 0;
-    for (const atom of row) {
-      // 留白大于约 2.5 个字高通常表示栏沟或表格单元格间隔。
-      const gap = rightEdge === null ? 0 : atom.x - rightEdge;
-      const gutter = rightEdge !== null && gap > Math.max(18, Math.max(atom.height, previousHeight) * 2.5);
-      if (gutter) {
-        flushFragment();
-        rightEdge = null;
-        previousHeight = 0;
-      }
-      fragment.push(atom);
-      rightEdge = Math.max(rightEdge ?? atom.x, atom.x + atom.width);
-      previousHeight = Math.max(previousHeight, atom.height);
-    }
-    flushFragment();
-  }
-  return lines.filter((line) => line.text.length > 0);
-}
-
-/**
- * 只在证据充分时重排双栏：两侧均有多行、起始 x 相距明显、纵向范围重叠，
- * 且每栏不是由短小表格单元格组成。否则保留逐行阅读顺序，避免把表格变成列优先。
- */
-function orderLinesForReading(lines: Line[], pageWidth: number, pageHeight: number): Line[] {
-  const topDown = [...lines].sort((a, b) => b.y - a.y || a.x - b.x);
-  if (lines.length < 8 || !(pageWidth > 0)) return topDown;
-  const bodyHeight = median(lines.map((line) => line.height).filter((height) => height >= 4), 10);
-  const body = lines.filter((line) => line.right - line.x < pageWidth * 0.68);
-  const tolerance = Math.max(bodyHeight * 1.8, pageWidth * 0.018);
-  const clusters: Array<{ center: number; lines: Line[] }> = [];
-
-  for (const line of [...body].sort((a, b) => a.x - b.x)) {
-    const nearest = clusters
-      .map((cluster, index) => ({ cluster, index, distance: Math.abs(cluster.center - line.x) }))
-      .filter((entry) => entry.distance <= tolerance)
-      .sort((a, b) => a.distance - b.distance)[0];
-    if (nearest) {
-      nearest.cluster.lines.push(line);
-      nearest.cluster.center = median(nearest.cluster.lines.map((entry) => entry.x), line.x);
-    } else {
-      clusters.push({ center: line.x, lines: [line] });
-    }
-  }
-
-  const viable = clusters.filter((cluster) => cluster.lines.length >= 3).sort((a, b) => a.center - b.center);
-  let selected: [typeof viable[number], typeof viable[number]] | null = null;
-  let selectedGap = 0;
-  for (let i = 0; i < viable.length; i++) {
-    for (let j = i + 1; j < viable.length; j++) {
-      const left = viable[i] as typeof viable[number];
-      const right = viable[j] as typeof viable[number];
-      const gap = right.center - left.center;
-      if (gap < Math.max(bodyHeight * 7, pageWidth * 0.16)) continue;
-      const leftTop = Math.min(...left.lines.map((line) => line.y));
-      const leftBottom = Math.max(...left.lines.map((line) => line.y));
-      const rightTop = Math.min(...right.lines.map((line) => line.y));
-      const rightBottom = Math.max(...right.lines.map((line) => line.y));
-      const overlap = Math.max(0, Math.min(leftBottom, rightBottom) - Math.max(leftTop, rightTop));
-      if (overlap < Math.max(bodyHeight * 4, pageHeight * 0.2)) continue;
-      const averageLength = (group: typeof left) =>
-        group.lines.reduce((sum, line) => sum + line.text.length, 0) / group.lines.length;
-      // 表格列常由大量短文本组成；除非两侧都更像正文，否则不把列优先当成双栏文章。
-      if (averageLength(left) < 28 || averageLength(right) < 28) continue;
-      if (gap > selectedGap) {
-        selected = [left, right];
-        selectedGap = gap;
-      }
-    }
-  }
-
-  // 没有充分的双栏证据时，不强行重排；普通单栏与大多数表格保持原来的从上到下顺序。
-  if (!selected) return topDown;
-
-  const [leftCluster, rightCluster] = selected;
-  for (const line of lines) {
-    if (line.right - line.x >= pageWidth * 0.68) line.column = -1;
-    else line.column =
-      Math.abs(line.x - leftCluster.center) <= Math.abs(line.x - rightCluster.center) ? 0 : 1;
-  }
-
-  // 宽行在真实 y 位置切分阅读区域：跨栏标题/图注不会全部跑到页面最前面。
-  // 每个区域先读完整左栏，再读完整右栏，从根本上避免左右栏逐行交错。
-  const output: Line[] = [];
-  let band: Line[] = [];
-  const flushBand = () => {
-    if (!band.length) return;
-    output.push(...band.filter((line) => line.column === 0).sort((a, b) => b.y - a.y || a.x - b.x));
-    output.push(...band.filter((line) => line.column === 1).sort((a, b) => b.y - a.y || a.x - b.x));
-    band = [];
-  };
-  for (const line of topDown) {
-    if (line.column === -1) {
-      flushBand();
-      output.push(line);
-    } else {
-      band.push(line);
-    }
-  }
-  flushBand();
-  return output;
 }
 
 function normalizedFurnitureText(text: string): string {
@@ -346,7 +166,7 @@ export async function parsePdfDocument(
           continue;
         }
 
-        const lines = groupIntoLines(items, height);
+        const lines = groupPdfItemsIntoLines(items);
         if (!width) width = Math.max(...lines.map((line) => line.right), 0) + 24;
         if (!height) height = Math.max(...lines.map((line) => line.y), 0) + 24;
         parsedPages.push({ pageNo, width, height, lines });
@@ -365,7 +185,7 @@ export async function parsePdfDocument(
 
     for (const page of parsedPages) {
       if (!page.lines.length) continue;
-      const orderedLines = orderLinesForReading(page.lines, page.width, page.height);
+      const orderedLines = orderPdfLinesForReading(page.lines, page.width, page.height);
       const medianHeight = median(orderedLines.map((line) => line.height).filter((height) => height >= 4), 10);
       const pitches: number[] = [];
       for (let i = 1; i < orderedLines.length; i++) {

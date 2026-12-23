@@ -9,18 +9,15 @@ import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import {
   isLikelyPdfMath,
   mergeContinuedPdfParagraphs,
-  normalizePdfLine,
-  pdfColumnsToParagraphs,
-  type PdfLine,
   type PdfParagraph,
 } from '../utils/pdfParagraphs';
+import { pdfPageItemsToParagraphs, type PdfTextItem } from '../utils/pdfLayout';
 import { isLocalPdfFileUrl, isPdfDownloadUrl, isPdfUrl } from '../utils/pdfSource';
 import type { FetchPdfBinaryResponse, TranslateChunkMessage, TranslateChunkResponse } from '../../types/messages';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Paragraph = PdfParagraph;
-type PdfTextItem = { str: string; transform: number[]; width: number; height: number; hasEOL?: boolean };
 
 const params = new URLSearchParams(location.search);
 const sourceUrl = params.get('url') || '';
@@ -123,49 +120,6 @@ async function downloadPdf(url: string): Promise<{ data: Uint8Array; fileName?: 
   return { data: bytes, fileName: response.fileName };
 }
 
-function splitColumns(items: PdfTextItem[], pageWidth: number): PdfTextItem[][] {
-  const xs = items.map(item => item.transform[4]).filter((x): x is number => typeof x === 'number' && Number.isFinite(x)).sort((a,b)=>a-b);
-  if (xs.length < 20) return [items];
-  let bestGap = 0;
-  let splitX = 0;
-  for (let i=1;i<xs.length;i++) {
-    const gap = xs[i]! - xs[i-1]!;
-    if (gap > bestGap) { bestGap = gap; splitX = (xs[i]! + xs[i-1]!)/2; }
-  }
-  if (bestGap < pageWidth * 0.075 || splitX < pageWidth * 0.3 || splitX > pageWidth * 0.7) return [items];
-  const left = items.filter(item => item.transform[4]! < splitX);
-  const right = items.filter(item => item.transform[4]! >= splitX);
-  if (left.length < 8 || right.length < 8) return [items];
-  return [left, right];
-}
-
-function itemsToLines(items: PdfTextItem[]): PdfLine[] {
-  const sorted = [...items].sort((a,b) => {
-    const ay = a.transform[5]!, by = b.transform[5]!;
-    return Math.abs(ay-by) > 2 ? by-ay : a.transform[4]!-b.transform[4]!;
-  });
-  const lines: Array<{ y:number; parts:PdfTextItem[] }> = [];
-  for (const item of sorted) {
-    if (!item.str?.trim()) continue;
-    const y = item.transform[5]!;
-    const tolerance = Math.max(2.5, (item.height || 0) * 0.35);
-    let line = lines.find(candidate => Math.abs(candidate.y-y) <= tolerance);
-    if (!line) { line = {y,parts:[]}; lines.push(line); }
-    line.parts.push(item);
-  }
-  // 保留每行的 y/x/宽度/字号，供 pdfParagraphs 按版式（行距、缩进、字号）切段；
-  // 只传字符串会把正文行误判成短标题（New Yorker 段落被腰斩的根因）。
-  return lines.sort((a,b)=>b.y-a.y).map(line => {
-    const parts = line.parts.sort((a,b)=>a.transform[4]!-b.transform[4]!);
-    const text = normalizePdfLine(parts.map(item=>item.str).join(' '));
-    const heights = parts.map(item => item.height || 0).filter(height => height > 0).sort((a,b)=>a-b);
-    const height = heights[Math.floor(heights.length / 2)] ?? 0;
-    const x = Math.min(...parts.map(item => item.transform[4]!));
-    const right = Math.max(...parts.map(item => item.transform[4]! + (item.width || 0)));
-    return { text, y: line.y, x, right, height };
-  }).filter(line => line.text.length > 0);
-}
-
 async function extractPdf(url: string): Promise<void> {
   if (!isPdfUrl(url) && !isPdfDownloadUrl(url) && !isLocalPdfFileUrl(url)) {
     throw new Error('不是有效的 HTTP(S) 或本地 PDF 地址。');
@@ -189,8 +143,7 @@ async function extractPdf(url: string): Promise<void> {
       const items = content.items.filter(item =>
         typeof (item as PdfTextItem).str === 'string' && !!(item as PdfTextItem).str.trim()
       ) as unknown as PdfTextItem[];
-      const columns = splitColumns(items, viewport.width);
-      all.push(...pdfColumnsToParagraphs(columns.map(itemsToLines), pageNo));
+      all.push(...pdfPageItemsToParagraphs(items, viewport.width, viewport.height, pageNo));
       page.cleanup();
     }
     await pdf.cleanup();
