@@ -9,15 +9,22 @@ import { assertUniqueBlockIds } from '../utils/blockIdGuard';
 import {
   isLikelyPdfMath,
   mergeContinuedPdfParagraphs,
-  type PdfParagraph,
 } from '../utils/pdfParagraphs';
-import { pdfPageItemsToParagraphs, type PdfTextItem } from '../utils/pdfLayout';
+import { type PdfTextItem } from '../utils/pdfLayout';
+import {
+  detectPdfFigureRegions,
+  expandPdfFigureRegionsForLabels,
+  pdfPageItemsToFlowParagraphs,
+  type PdfFigureRegion,
+  type PdfFlowParagraph,
+  type RenderedPdfFigure,
+} from '../utils/pdfFigures';
 import { isLocalPdfFileUrl, isPdfDownloadUrl, isPdfUrl } from '../utils/pdfSource';
 import type { FetchPdfBinaryResponse, TranslateChunkMessage, TranslateChunkResponse } from '../../types/messages';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-type Paragraph = PdfParagraph;
+type Paragraph = PdfFlowParagraph;
 
 const params = new URLSearchParams(location.search);
 const sourceUrl = params.get('url') || '';
@@ -120,6 +127,51 @@ async function downloadPdf(url: string): Promise<{ data: Uint8Array; fileName?: 
   return { data: bytes, fileName: response.fileName };
 }
 
+const FIGURE_RENDER_SCALE = 2;
+
+/** 把检测到的矢量图表/嵌入图片所在区域渲染成图片（含图内文字与坐标轴，不送翻译）。 */
+async function renderPageFigures(
+  page: pdfjs.PDFPageProxy,
+  viewport: ReturnType<pdfjs.PDFPageProxy['getViewport']>,
+  regions: ReadonlyArray<PdfFigureRegion>,
+): Promise<RenderedPdfFigure[]> {
+  if (!regions.length) return [];
+  const scale = FIGURE_RENDER_SCALE;
+  const fullCanvas = document.createElement('canvas');
+  fullCanvas.width = Math.ceil(viewport.width * scale);
+  fullCanvas.height = Math.ceil(viewport.height * scale);
+  const fullCtx = fullCanvas.getContext('2d');
+  if (!fullCtx) return [];
+  const hiViewport = page.getViewport({ scale });
+  await page.render({ canvas: fullCanvas, canvasContext: fullCtx, viewport: hiViewport }).promise;
+
+  const rendered: RenderedPdfFigure[] = [];
+  for (const region of regions) {
+    const [x0, y0] = hiViewport.convertToViewportPoint(region.minX, region.maxY);
+    const [x1, y1] = hiViewport.convertToViewportPoint(region.maxX, region.minY);
+    const sx = Math.max(0, Math.floor(Math.min(x0, x1)));
+    const sy = Math.max(0, Math.floor(Math.min(y0, y1)));
+    const sw = Math.min(fullCanvas.width - sx, Math.ceil(Math.abs(x1 - x0)));
+    const sh = Math.min(fullCanvas.height - sy, Math.ceil(Math.abs(y1 - y0)));
+    if (sw < 16 || sh < 16) continue;
+    const crop = document.createElement('canvas');
+    crop.width = sw;
+    crop.height = sh;
+    const cropCtx = crop.getContext('2d');
+    if (!cropCtx) continue;
+    cropCtx.fillStyle = '#ffffff';
+    cropCtx.fillRect(0, 0, sw, sh);
+    cropCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    rendered.push({
+      region,
+      imageUrl: crop.toDataURL('image/png'),
+      imageWidth: region.maxX - region.minX,
+      imageHeight: region.maxY - region.minY,
+    });
+  }
+  return rendered;
+}
+
 async function extractPdf(url: string): Promise<void> {
   if (!isPdfUrl(url) && !isPdfDownloadUrl(url) && !isLocalPdfFileUrl(url)) {
     throw new Error('不是有效的 HTTP(S) 或本地 PDF 地址。');
@@ -135,6 +187,7 @@ async function extractPdf(url: string): Promise<void> {
     } catch { /* Keep the fallback title. */ }
     titleNode.textContent = fileName || fallbackTitle;
     const all: Paragraph[] = [];
+    let figureCount = 0;
     for (let pageNo=1; pageNo<=pdf.numPages; pageNo++) {
       status('正在提取 PDF：第 '+pageNo+' / '+pdf.numPages+' 页');
       const page = await pdf.getPage(pageNo);
@@ -143,16 +196,37 @@ async function extractPdf(url: string): Promise<void> {
       const items = content.items.filter(item =>
         typeof (item as PdfTextItem).str === 'string' && !!(item as PdfTextItem).str.trim()
       ) as unknown as PdfTextItem[];
-      all.push(...pdfPageItemsToParagraphs(items, viewport.width, viewport.height, pageNo));
+      let figures: RenderedPdfFigure[] = [];
+      try {
+        const operatorList = await page.getOperatorList();
+        const regions = expandPdfFigureRegionsForLabels(
+          items,
+          detectPdfFigureRegions(
+            operatorList as unknown as { fnArray: number[]; argsArray: unknown[] },
+            pdfjs.OPS as unknown as Record<string, number>,
+            viewport.width,
+            viewport.height,
+          ),
+          viewport.width,
+          viewport.height,
+        );
+        figures = await renderPageFigures(page, viewport, regions);
+      } catch {
+        // 图形检测/渲染失败不影响正文提取与翻译。
+        figures = [];
+      }
+      figureCount += figures.length;
+      all.push(...pdfPageItemsToFlowParagraphs(items, figures, viewport.width, viewport.height, pageNo));
       page.cleanup();
     }
     await pdf.cleanup();
-    paragraphs = mergeContinuedPdfParagraphs(all.filter(item => item.text.length >= 4));
+    paragraphs = mergeContinuedPdfParagraphs(all.filter(item => item.imageUrl || item.text.length >= 4));
     assertUniqueBlockIds(paragraphs, 'pdf-reader paragraphs');
     if (!paragraphs.length) throw new Error('PDF 没有可提取的文本；扫描版/OCR PDF 暂不支持。');
     renderPaper();
-    status('已提取 '+paragraphs.length+' 个文本段落，共 '+pdf.numPages+' 页，开始翻译…');
-    void translateAll();
+    const textCount = paragraphs.filter(item => !item.imageUrl).length;
+    status('已提取 '+textCount+' 个文本段落'+(figureCount ? '、'+figureCount+' 张图表' : '')+'，共 '+pdf.numPages+' 页'+(textCount ? '，开始翻译…' : '。'));
+    if (textCount) void translateAll();
   } finally {
     await loadingTask.destroy();
   }
@@ -170,6 +244,23 @@ function renderPaper(): void {
   paperNode.append(meta);
   let currentSection: HTMLElement | null = null;
   for (const paragraph of paragraphs) {
+    if (paragraph.imageUrl) {
+      if (!currentSection) {
+        currentSection = document.createElement('section');
+        paperNode.append(currentSection);
+      }
+      const figureBlock = document.createElement('div');
+      figureBlock.className = 'figure-block';
+      figureBlock.dataset.paragraphId = paragraph.id;
+      const img = document.createElement('img');
+      img.src = paragraph.imageUrl;
+      img.alt = 'PDF 图表';
+      img.loading = 'lazy';
+      img.width = paragraph.imageWidth || 600;
+      figureBlock.append(img);
+      currentSection.append(figureBlock);
+      continue;
+    }
     if (paragraph.heading) {
       currentSection = document.createElement('section');
       const h = document.createElement('h2');
@@ -210,12 +301,19 @@ async function translateAll(): Promise<void> {
   translateButton.textContent = '正在翻译…';
   try {
     const config = await getConfig();
-    const detected = detectLanguage(paragraphs.slice(0,12).map(p=>p.text).join('\\n'));
+    const detected = detectLanguage(paragraphs.filter(p => !p.imageUrl).slice(0,12).map(p=>p.text).join('\\n'));
     const sourceLang = config.sourceLang === 'auto'
       ? (detected.language === 'unknown' ? 'en' : detected.language)
       : config.sourceLang;
     const targetLang = config.targetLang || 'zh';
-    const eligible = paragraphs.filter(p => !p.translated && !isLikelyPdfMath(p.text) && p.text.length >= (p.heading ? 4 : 18));
+    const eligible = paragraphs.filter(p => !p.imageUrl && !!p.text && !p.translated && !isLikelyPdfMath(p.text) && p.text.length >= (p.heading ? 4 : 18));
+    if (!eligible.length) {
+      translated = true;
+      status('没有需要翻译的文本段落。');
+      translateButton.textContent = '翻译完成';
+      translateButton.disabled = true;
+      return;
+    }
     let cacheWarning: string | undefined;
     if (config.useServerTranslation && !config.useLocalAgent) {
       const serverBlocks: TextBlock[] = eligible.map((paragraph, index) => ({
@@ -259,7 +357,7 @@ async function translateAll(): Promise<void> {
       status('正在翻译：'+done+' / '+eligible.length+' 段');
     }
     }
-    translated = paragraphs.every(p => isLikelyPdfMath(p.text) || p.text.length < (p.heading ? 4 : 18) || !!p.translated);
+    translated = paragraphs.every(p => !!p.imageUrl || isLikelyPdfMath(p.text) || p.text.length < (p.heading ? 4 : 18) || !!p.translated);
     const completionMessage = translated
       ? '翻译完成。共翻译 '+paragraphs.filter(p=>p.translated).length+' 段。'
       : '部分段落未返回译文，可再次点击重试。';

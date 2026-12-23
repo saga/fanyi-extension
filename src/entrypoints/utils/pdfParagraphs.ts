@@ -119,6 +119,19 @@ function joinWrappedLines(previous: string, next: string): string {
   return left + ' ' + right;
 }
 
+/**
+ * 词汇表/定义列表的词条起始行：`Label:` 或 `Label：` 后接定义正文。
+ * 允许括号与连字符（如 `DRAM and HBM (Dynamic Random-Access Memory and High Bandwidth Memory):`），
+ * 但不跨句末标点，避免误吞上一句正文。
+ */
+export function isLabeledDefinitionLine(text: string): boolean {
+  const trimmed = text.trim();
+  const match = /^([^:：.!?。！？\n]{2,85})[:：]/u.exec(trimmed);
+  if (!match) return false;
+  const label = match[1]!.trim();
+  return label.length >= 2 && /^[\p{L}\d(]/u.test(label);
+}
+
 function isAllCapsHeading(text: string): boolean {
   return text.length > 0 && text.length < 80 && text === text.toUpperCase() && /[A-Z]{3,}/.test(text);
 }
@@ -192,6 +205,10 @@ function linesToPdfParagraphsWithGeometry(
   }
   const medianPitch = median(pitches, bodyHeight * 1.2);
   const breakGap = Math.max(medianPitch * 1.45, bodyHeight * 1.35);
+  // 只有同一版式片段里至少出现 3 个「标签:」起始行才按词条切段，普通正文里的冒号句子不切。
+  const hasDefinitionListPattern = ordered.filter(
+    (line) => line.height <= bodyHeight * 1.2 && isLabeledDefinitionLine(line.text),
+  ).length >= 3;
 
   let buffer: GeometryLine[] = [];
   const flush = () => {
@@ -219,7 +236,10 @@ function linesToPdfParagraphsWithGeometry(
       previous.x <= bodyLeft + bodyHeight * 0.5;
     const previousSemanticHeading = previous.height <= bodyHeight * 1.18 &&
       (isAllCapsHeading(previous.text) || isSemanticHeadingLine(previous.text));
-    if (bigGap || heightChanged || indented || previousSemanticHeading || gap < -bodyHeight * 0.5) {
+    const definitionStart = hasDefinitionListPattern &&
+      line.height <= bodyHeight * 1.2 &&
+      isLabeledDefinitionLine(line.text);
+    if (bigGap || heightChanged || indented || previousSemanticHeading || definitionStart || gap < -bodyHeight * 0.5) {
       flush();
     }
     buffer.push(line);
@@ -245,9 +265,15 @@ function linesToPdfParagraphsFromText(
     buffer = [];
     pushParagraph(result, text, false, page, nextId);
   };
+  const hasDefinitionListPattern = lines.filter((line) => isLabeledDefinitionLine(normalizePdfLine(line))).length >= 3;
   for (const raw of lines) {
     const line = normalizePdfLine(raw);
     if (!line) continue;
+    if (hasDefinitionListPattern && isLabeledDefinitionLine(line)) {
+      flush();
+      buffer.push(line);
+      continue;
+    }
     if (isAllCapsHeading(line) || isSemanticHeadingLine(line)) {
       flush();
       pushParagraph(result, line, true, page, nextId);
