@@ -299,6 +299,38 @@ describe('collectLines', () => {
     expect(lines[0]!.text).toBe('AB');
   });
 
+  it('同一 top 左右两栏文本按栏沟拆成独立行，不跨栏拼接', () => {
+    const page = makePage(1, [
+      makeSpan('Left column fragment', { left: 30, top: 100, right: 210, bottom: 115 }),
+      makeSpan('Right column fragment', { left: 330, top: 100, right: 520, bottom: 115 }),
+    ]);
+    makePdfJsViewer([page]);
+    const lines = mod.collectLines(document);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.text).toBe('Left column fragment');
+    expect(lines[0]!.right).toBe(210);
+    expect(lines[1]!.text).toBe('Right column fragment');
+    expect(lines[1]!.left).toBe(330);
+  });
+
+  it('collectParagraphs 双栏按先左栏后右栏排序，段落不混入另一栏句子', () => {
+    const spans: HTMLElement[] = [];
+    for (let i = 0; i < 5; i++) {
+      const top = 80 + i * 22;
+      spans.push(makeSpan(`L${i} left column body sentence with enough length`, { left: 40, top, right: 230, bottom: top + 14 }));
+      spans.push(makeSpan(`R${i} right column body sentence with enough length`, { left: 330, top, right: 520, bottom: top + 14 }));
+    }
+    makePdfJsViewer([makePage(1, spans)]);
+    const paragraphs = mod.collectParagraphs(document);
+    const combined = paragraphs.map((p) => p.text).join('\n');
+    // 左栏标签 L0..L4 首次出现的位置必须都早于右栏 R0..R4
+    expect(combined.indexOf('L4 left')).toBeGreaterThan(combined.indexOf('L0 left'));
+    expect(combined.indexOf('R0 right')).toBeGreaterThan(combined.indexOf('L4 left'));
+    for (const p of paragraphs) {
+      expect(p.text.includes('left column') && p.text.includes('right column')).toBe(false);
+    }
+  });
+
 
 });
 

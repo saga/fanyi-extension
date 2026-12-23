@@ -29,11 +29,12 @@
  *     翻译完成后挂 MutationObserver，新页面 textLayer 出现时增量翻译并渲染覆盖层。
  *   - textLayer 重建（缩放/翻页）时用 page + 段落文本签名复用已有译文，不重复请求 API。
  *
- * 不处理（v1 范围外）：
- *   - 多栏 PDF 的栏检测：每段独立翻译，可能跨栏，但可读
+ * 多栏处理：同一 top 上按水平栏沟拆成不同行，段落聚合前按阅读顺序（先左栏后右栏）排序，
+ * 避免左右栏交错拼成一句、覆盖层横跨两栏。
  */
 import browser from 'webextension-polyfill';
 import { buildChunks, type Chunk } from '../../utils/chunkBuilder';
+import { orderPdfLinesForReading } from '../../utils/pdfLayout';
 import type { TextBlock } from '../../utils/blockExtractor';
 import { translateBlocksViaServer } from '../serverTranslation';
 import type { Config } from '../../utils/config';
@@ -410,31 +411,28 @@ export function collectLines(doc: Document): PdfLine[] {
   let anchorTop = NaN;
   let currentTextLayer: HTMLElement | null = null;
 
-  const flushGroup = (): void => {
-    const first = currentGroup[0];
-    if (!first) return;
+  const emitFragment = (fragment: SpanInfo[]): void => {
+    if (!fragment.length) return;
+    const first = fragment[0]!;
     const textLayer = first.textLayer;
-    // 行内按 left 排序
-    currentGroup.sort((a, b) => a.rect.left - b.rect.left);
-    // 计算行边界
     let left = Infinity;
     let top = Infinity;
     let right = -Infinity;
     let bottom = -Infinity;
-    for (const info of currentGroup) {
+    for (const info of fragment) {
       left = Math.min(left, info.rect.left);
       top = Math.min(top, info.rect.top);
       right = Math.max(right, info.rect.right);
       bottom = Math.max(bottom, info.rect.bottom);
     }
-    const text = currentGroup
+    const text = fragment
       .map((s) => s.text)
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (text.length >= MIN_LINE_CHARS) {
       lines.push({
-        spans: currentGroup.map((s) => s.span),
+        spans: fragment.map((s) => s.span),
         text,
         textLayer,
         page: first.page,
@@ -445,6 +443,29 @@ export function collectLines(doc: Document): PdfLine[] {
         height: bottom - top,
       });
     }
+  };
+
+  const flushGroup = (): void => {
+    if (!currentGroup.length) return;
+    // 行内按 left 排序；遇到明显栏沟/大间隙时先拆行，避免左右栏文字交错拼成一行。
+    currentGroup.sort((a, b) => a.rect.left - b.rect.left);
+    let fragment: SpanInfo[] = [];
+    let rightEdge: number | null = null;
+    let prevHeight = 0;
+    for (const info of currentGroup) {
+      const gap = rightEdge === null ? 0 : info.rect.left - rightEdge;
+      const gutter = rightEdge !== null && gap > Math.max(18, Math.max(info.rect.height, prevHeight) * 2.5);
+      if (gutter) {
+        emitFragment(fragment);
+        fragment = [];
+        rightEdge = null;
+        prevHeight = 0;
+      }
+      fragment.push(info);
+      rightEdge = Math.max(rightEdge ?? info.rect.left, info.rect.right);
+      prevHeight = Math.max(prevHeight, info.rect.height);
+    }
+    emitFragment(fragment);
     currentGroup = [];
   };
 
@@ -557,9 +578,53 @@ function getSpanFontSize(span: HTMLElement): string {
   }
 }
 
+/**
+ * 同一页按阅读顺序重排（先左栏整列、再右栏整列；跨栏宽行保持在原位置）。
+ * CSS 坐标 top 向下增大，转成 PDF 风格 y = -top 交给共享版面排序。
+ */
+function orderLinesForPdfjsReading(lines: PdfLine[]): PdfLine[] {
+  // 按页分组并保持页间顺序
+  const order: HTMLElement[] = [];
+  const byPage = new Map<HTMLElement, Array<{ line: PdfLine; index: number }>>();
+  lines.forEach((line, index) => {
+    let bucket = byPage.get(line.page);
+    if (!bucket) {
+      bucket = [];
+      byPage.set(line.page, bucket);
+      order.push(line.page);
+    }
+    bucket.push({ line, index });
+  });
+
+  const result: PdfLine[] = [];
+  for (const page of order) {
+    const bucket = byPage.get(page)!;
+    const rawWidth = Math.max(...bucket.map((b) => b.line.right)) - Math.min(...bucket.map((b) => b.line.left));
+    const pageWidth = Math.max(rawWidth, 1);
+    const pageHeight = Math.max(...bucket.map((b) => b.line.bottom), 1);
+    const ordered = orderPdfLinesForReading(
+      bucket.map((b, localIdx) => ({
+        y: -b.line.top,
+        x: b.line.left,
+        right: b.line.right,
+        height: b.line.height,
+        text: b.line.text,
+        column: 0,
+        localIdx,
+      })),
+      pageWidth,
+      pageHeight,
+    );
+    for (const ol of ordered) {
+      result.push(bucket[(ol as { localIdx?: number }).localIdx ?? 0]!.line);
+    }
+  }
+  return result;
+}
+
 /** 收集当前 DOM 中所有可翻译的 PDF.js 段落。 */
 export function collectParagraphs(doc: Document): PdfParagraph[] {
-  return groupLinesIntoParagraphs(collectLines(doc)).filter((para) => para.text.length >= 3);
+  return groupLinesIntoParagraphs(orderLinesForPdfjsReading(collectLines(doc))).filter((para) => para.text.length >= 3);
 }
 
 /** 从 .page 元素读取页码；没有页码时归到 0。 */
@@ -822,11 +887,10 @@ function renderOverlay(
   overlay.style.left = `${para.left}px`;
   overlay.style.top = `${para.bottom + 2}px`;
 
-  // 限制宽度避免溢出页面右侧
+  // 限制宽度避免溢出页面右侧，且不横跨到另一栏（覆盖层宽度贴合当前段落栏宽）
   const pageRect = para.page.getBoundingClientRect();
-  const layerRect = para.textLayer.getBoundingClientRect();
   const pageWidth = pageRect.width;
-  const maxWidth = pageWidth - para.left;
+  const maxWidth = Math.min(pageWidth - para.left, para.right - para.left + 24);
   overlay.style.maxWidth = `${Math.max(100, maxWidth)}px`;
 
   // 视觉样式（CSS 类已定义基础样式，这里补 inline 以防 CSS 未加载）

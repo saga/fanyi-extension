@@ -4,6 +4,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { DocumentSegment, ParsedDocument, SegmentKind } from '../types';
 import { DEFAULT_MAX_SEGMENT_CHARS, splitLongText } from './text';
+import { isLabeledDefinitionLine } from '../../pdfParagraphs';
 import {
   groupPdfItemsIntoLines,
   orderPdfLinesForReading,
@@ -195,6 +196,10 @@ export async function parsePdfDocument(
         if (previous.column === current.column && gap > medianHeight * 0.55 && gap < medianHeight * 2.8) pitches.push(gap);
       }
       const medianPitch = median(pitches, medianHeight * 1.2);
+      // Glossary/词汇表：紧凑行距下至少 3 个 Label: 起始行才按词条切段，普通正文冒号不切。
+      const hasDefinitionListPattern = orderedLines.filter(
+        (line) => line.height <= medianHeight * 1.2 && isLabeledDefinitionLine(line.text),
+      ).length >= 3;
 
       let bufferedLines: Line[] = [];
       let bufferKind: SegmentKind = 'paragraph';
@@ -243,9 +248,11 @@ export async function parsePdfDocument(
         const previousWasHeading = !!previousLine && isHeadingLine(previousLine, medianHeight);
         // 新列表项开始时切段；普通续行继续附着到当前 item，不因为上一行有 marker 而被拆开。
         const listBoundary = !!extractListMarker(text);
+        const definitionBoundary = hasDefinitionListPattern && isLabeledDefinitionLine(text);
         const newParagraph = !previousLine ||
           previousWasHeading ||
           listBoundary ||
+          definitionBoundary ||
           columnChanged ||
           pageWideBoundary ||
           gap > Math.max(medianPitch * 1.5, medianHeight * 1.8) ||

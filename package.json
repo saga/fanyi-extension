@@ -1,6 +1,6 @@
 {
   "name": "fanyi-extension",
-  "version": "0.94.0",
+  "version": "0.95.0",
   "description": "简简单单翻译 - 支持 Chrome, Firefox, Android Firefox",
   "homepage": "https://github.com/saga/fanyi-extension#readme",
   "repository": {
@@ -23,21 +23,21 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
     "@wxt-dev/storage": "^1.4.0",
     "compromise": "^14.22.0",
     "element-plus": "^2.14.10",
-    "vue": "^3.5.48",
-    "webextension-polyfill": "^0.12.0",
-    "@mozilla/readability": "^0.6.0",
     "jszip": "^3.10.2",
     "pdfjs-dist": "^6.5.438",
-    "web-highlighter": "^0.8.0"
+    "vue": "^3.5.48",
+    "web-highlighter": "^0.8.0",
+    "webextension-polyfill": "^0.12.0"
   },
   "devDependencies": {
-    "@types/dompurify": "^3.2.0",
+    "@types/node": "^26.6.12",
     "@types/webextension-polyfill": "^0.12.6",
     "@wxt-dev/module-vue": "^1.0.3",
-    "@wxt-dev/webextension-polyfill":"^1.0.0",
+    "@wxt-dev/webextension-polyfill": "^1.0.0",
     "jsdom": "^31.0.1",
     "playwright": "^1.62.1",
     "tsx": "^4.23.16",

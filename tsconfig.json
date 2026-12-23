@@ -16,7 +16,7 @@
     "skipLibCheck": true,
     "strict": true,
     "target": "ESNext",
-    "types": ["wxt/vite-builder-env"],
+    "types": ["wxt/vite-builder-env", "node"],
     "paths": {
       "@/*": ["./src/*"]
     }

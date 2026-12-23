@@ -34,6 +34,7 @@ const paperNode = document.querySelector<HTMLElement>('#paper')!;
 const translateButton = document.querySelector<HTMLButtonElement>('#translate')!;
 const modeButton = document.querySelector<HTMLButtonElement>('#mode-toggle')!;
 let paragraphs: Paragraph[] = [];
+const figureNodeCache = new Map<string, HTMLElement>();
 let translationOnly = false;
 let translated = false;
 
@@ -169,6 +170,9 @@ async function renderPageFigures(
       imageHeight: region.maxY - region.minY,
     });
   }
+  // 尽快释放整页高清 canvas 的位图内存（dataURL 已导出到各裁剪小图）。
+  fullCanvas.width = 0;
+  fullCanvas.height = 0;
   return rendered;
 }
 
@@ -221,6 +225,7 @@ async function extractPdf(url: string): Promise<void> {
     }
     await pdf.cleanup();
     paragraphs = mergeContinuedPdfParagraphs(all.filter(item => item.imageUrl || item.text.length >= 4));
+    figureNodeCache.clear();
     assertUniqueBlockIds(paragraphs, 'pdf-reader paragraphs');
     if (!paragraphs.length) throw new Error('PDF 没有可提取的文本；扫描版/OCR PDF 暂不支持。');
     renderPaper();
@@ -249,15 +254,20 @@ function renderPaper(): void {
         currentSection = document.createElement('section');
         paperNode.append(currentSection);
       }
-      const figureBlock = document.createElement('div');
-      figureBlock.className = 'figure-block';
-      figureBlock.dataset.paragraphId = paragraph.id;
-      const img = document.createElement('img');
-      img.src = paragraph.imageUrl;
-      img.alt = 'PDF 图表';
-      img.loading = 'lazy';
-      img.width = paragraph.imageWidth || 600;
-      figureBlock.append(img);
+      // 翻译分批回填会多次重渲染正文；复用同一个 figure DOM 节点避免反复解码大图闪烁。
+      let figureBlock = figureNodeCache.get(paragraph.id);
+      if (!figureBlock) {
+        figureBlock = document.createElement('div');
+        figureBlock.className = 'figure-block';
+        figureBlock.dataset.paragraphId = paragraph.id;
+        const img = document.createElement('img');
+        img.src = paragraph.imageUrl;
+        img.alt = 'PDF 图表';
+        img.loading = 'lazy';
+        img.width = paragraph.imageWidth || 600;
+        figureBlock.append(img);
+        figureNodeCache.set(paragraph.id, figureBlock);
+      }
       currentSection.append(figureBlock);
       continue;
     }
