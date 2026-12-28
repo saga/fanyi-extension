@@ -271,15 +271,50 @@ describe('toggleBlockTranslation', () => {
     document.body.innerHTML = '';
   });
 
-  it('hides translation span when visible', () => {
-    const p = createP('Hello world');
-    applyBlockTranslation(p, '你好世界');
+  it('hides translation span when visible even with display:block !important stylesheet', () => {
+    const styleTag = document.createElement('style');
+    styleTag.textContent = getStyles(false);
+    document.head.appendChild(styleTag);
 
-    const translationSpan = p.querySelector('.fanyi-translation') as HTMLElement;
-    expect(translationSpan.style.display).toBe('');
+    try {
+      const p = createP('Hello world');
+      document.body.appendChild(p);
+      applyBlockTranslation(p, '你好世界');
 
-    toggleBlockTranslation(p);
-    expect(translationSpan.style.display).toBe('none');
+      const translationSpan = p.querySelector('.fanyi-translation') as HTMLElement;
+      expect(translationSpan.style.display).toBe('');
+      expect(window.getComputedStyle(translationSpan).display).toBe('block');
+
+      expect(toggleBlockTranslation(p)).toBe('hidden');
+      expect(translationSpan.style.display).toBe('none');
+      expect(translationSpan.style.getPropertyPriority('display')).toBe('important');
+      expect(window.getComputedStyle(translationSpan).display).toBe('none');
+
+      expect(toggleBlockTranslation(p)).toBe('shown');
+      expect(translationSpan.style.display).toBe('');
+      expect(translationSpan.style.getPropertyPriority('display')).toBe('');
+      expect(window.getComputedStyle(translationSpan).display).toBe('block');
+    } finally {
+      styleTag.remove();
+    }
+  });
+
+  it('does not double-toggle a nested .fanyi-translated child via its parent', () => {
+    const outer = document.createElement('div');
+    outer.className = 'fanyi-translated';
+    const inner = document.createElement('p');
+    inner.className = 'fanyi-translated';
+    inner.innerHTML = '<span class="fanyi-translation">内层译文</span>';
+    const ownSpan = document.createElement('span');
+    ownSpan.className = 'fanyi-translation';
+    ownSpan.textContent = '外层译文';
+    outer.appendChild(ownSpan);
+    outer.appendChild(inner);
+    document.body.appendChild(outer);
+
+    toggleBlockTranslation(outer);
+    expect(ownSpan.style.getPropertyValue('display')).toBe('none');
+    expect(inner.querySelector<HTMLElement>('.fanyi-translation')!.style.display).toBe('');
   });
 
   it('toggles Vocal Saga inline translation without hiding the original', () => {

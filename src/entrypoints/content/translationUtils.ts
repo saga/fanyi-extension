@@ -164,9 +164,37 @@ export function restoreOriginal(
 }
 
 export function toggleTranslation(): void {
-  for (const node of Array.from(document.querySelectorAll('.fanyi-translated'))) {
-    toggleBlockTranslation(node as HTMLElement);
+  const nodes = Array.from(document.querySelectorAll<HTMLElement>('.fanyi-translated'));
+  let toggledCount = 0;
+  let lastState: 'hidden' | 'shown' | 'none' = 'none';
+  for (const node of nodes) {
+    const result = toggleBlockTranslation(node);
+    if (result !== 'none') {
+      toggledCount++;
+      lastState = result;
+    }
   }
+  // 兜底：直接访问服务端译文页等场景，译文 span 不在 .fanyi-translated 容器内。
+  if (toggledCount === 0) {
+    const orphans = Array.from(
+      document.querySelectorAll<HTMLElement>('.fanyi-translation, .fanyi-inline-translation'),
+    ).filter((el) => !el.closest('.fanyi-translated'));
+    if (orphans.length > 0) {
+      const currentlyHidden = orphans.every((el) => el.style.getPropertyValue('display') === 'none');
+      for (const el of orphans) {
+        if (currentlyHidden) el.style.removeProperty('display');
+        else el.style.setProperty('display', 'none', 'important');
+      }
+      toggledCount = orphans.length;
+      lastState = currentlyHidden ? 'shown' : 'hidden';
+    }
+  }
+  if (toggledCount === 0) {
+    showStatus('当前页面没有可切换的译文', 'success');
+  } else {
+    showStatus(lastState === 'hidden' ? '已隐藏译文' : '已显示译文', 'success');
+  }
+  setTimeout(hideStatus, 1500);
 }
 
 // ============================================================

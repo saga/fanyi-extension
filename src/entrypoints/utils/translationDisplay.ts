@@ -120,12 +120,28 @@ export function restoreBlock(node: HTMLElement): void {
   delete node.dataset.originalText;
 }
 
-export function toggleBlockTranslation(node: HTMLElement): void {
-  const translationSpan =
-    node.querySelector('.fanyi-translation, .fanyi-inline-translation') as HTMLElement | null;
-  if (translationSpan) {
-    translationSpan.style.display = translationSpan.style.display === 'none' ? '' : 'none';
+export function getOwnedTranslationSpans(node: HTMLElement): HTMLElement[] {
+  return Array.from(
+    node.querySelectorAll<HTMLElement>('.fanyi-translation, .fanyi-inline-translation'),
+  ).filter((el) => el.closest('.fanyi-translated') === node);
+}
+
+export function toggleBlockTranslation(node: HTMLElement): 'hidden' | 'shown' | 'none' {
+  // 只切换属于当前块的译文 span，避免父块 querySelector 抓到嵌套子块的译文，
+  // 随后子块再切一次导致显示状态被抵消。
+  const spans = getOwnedTranslationSpans(node);
+  if (spans.length === 0) return 'none';
+  const currentlyHidden = spans.every((el) => el.style.getPropertyValue('display') === 'none');
+  for (const el of spans) {
+    if (currentlyHidden) {
+      el.style.removeProperty('display');
+    } else {
+      // 注入样式表对 .fanyi-translation 用了 display: block !important，
+      // 普通内联 display:none 会被压过，隐藏必须带 important 优先级。
+      el.style.setProperty('display', 'none', 'important');
+    }
   }
+  return currentlyHidden ? 'shown' : 'hidden';
 }
 
 /**
