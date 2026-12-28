@@ -3,8 +3,12 @@ import type { TextBlock } from '../utils/blockExtractor';
 import { buildChunks } from '../utils/chunkBuilder';
 import {
   applyBlockTranslation,
+  isTranslationDisplayHidden,
+  isTranslationSpanHidden,
+  resetTranslationDisplayState,
   restoreBlock,
-  toggleBlockTranslation,
+  setTranslationDisplayState,
+  setTranslationSpansHidden,
 } from '../utils/translationDisplay';
 import { DOMObserverManager } from '../utils/domObserver';
 import { getConfig } from '../utils/config';
@@ -149,6 +153,7 @@ export function restoreOriginal(
     el.removeAttribute('title');
   }
   cleanupTempAttrs();
+  resetTranslationDisplayState();
   if (document.body) {
     delete document.body.dataset.fanyiTranslated;
   }
@@ -164,36 +169,28 @@ export function restoreOriginal(
 }
 
 export function toggleTranslation(): void {
-  const nodes = Array.from(document.querySelectorAll<HTMLElement>('.fanyi-translated'));
-  let toggledCount = 0;
-  let lastState: 'hidden' | 'shown' | 'none' = 'none';
-  for (const node of nodes) {
-    const result = toggleBlockTranslation(node);
-    if (result !== 'none') {
-      toggledCount++;
-      lastState = result;
-    }
-  }
-  // 兜底：直接访问服务端译文页等场景，译文 span 不在 .fanyi-translated 容器内。
-  if (toggledCount === 0) {
-    const orphans = Array.from(
-      document.querySelectorAll<HTMLElement>('.fanyi-translation, .fanyi-inline-translation'),
-    ).filter((el) => !el.closest('.fanyi-translated'));
-    if (orphans.length > 0) {
-      const currentlyHidden = orphans.every((el) => el.style.getPropertyValue('display') === 'none');
-      for (const el of orphans) {
-        if (currentlyHidden) el.style.removeProperty('display');
-        else el.style.setProperty('display', 'none', 'important');
-      }
-      toggledCount = orphans.length;
-      lastState = currentlyHidden ? 'shown' : 'hidden';
-    }
-  }
-  if (toggledCount === 0) {
+  // 直接选中所有译文 span（含 .fanyi-translated 内与无容器的 orphan），
+  // 用页面级统一开关一次切到同一目标状态；逐块取反会在混合状态下
+  // 把一部分隐藏、另一部分显示，导致「切换后还是错乱」。
+  const spans = Array.from(
+    document.querySelectorAll<HTMLElement>('.fanyi-translation, .fanyi-inline-translation'),
+  );
+  if (spans.length === 0) {
+    resetTranslationDisplayState();
     showStatus('当前页面没有可切换的译文', 'success');
-  } else {
-    showStatus(lastState === 'hidden' ? '已隐藏译文' : '已显示译文', 'success');
+    setTimeout(hideStatus, 1500);
+    return;
   }
+  let state = isTranslationDisplayHidden();
+  if (state === null) {
+    // 首次切换（如直接打开服务端译文页）：按 DOM 多数状态推断，避免方向相反。
+    const hiddenCount = spans.filter(isTranslationSpanHidden).length;
+    state = hiddenCount > spans.length / 2;
+  }
+  const targetHidden = !state;
+  setTranslationSpansHidden(spans, targetHidden);
+  setTranslationDisplayState(targetHidden);
+  showStatus(targetHidden ? '已隐藏译文' : '已显示译文', 'success');
   setTimeout(hideStatus, 1500);
 }
 

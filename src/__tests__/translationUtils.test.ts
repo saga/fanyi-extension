@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { TextBlock } from '../entrypoints/utils/blockExtractor';
 import type { TranslationState } from '../entrypoints/content/translationTypes';
 
@@ -238,4 +238,95 @@ describe('translationUtils', () => {
     observer.destroy();
   });
 
+});
+
+describe('toggleTranslation (page-level display state)', () => {
+  let styleTag: HTMLStyleElement;
+
+  beforeEach(async () => {
+    document.body.innerHTML = '';
+    vi.clearAllMocks();
+    const { getStyles } = await import('../entrypoints/content/styles');
+    const { resetTranslationDisplayState } = await import('../entrypoints/utils/translationDisplay');
+    resetTranslationDisplayState();
+    styleTag = document.createElement('style');
+    styleTag.textContent = getStyles(false);
+    document.head.appendChild(styleTag);
+  });
+
+  afterEach(() => {
+    styleTag.remove();
+  });
+
+  it('unifies mixed hidden/visible spans in one toggle instead of inverting each block', async () => {
+    const { applyBlockTranslation } = await import('../entrypoints/utils/translationDisplay');
+    const { toggleTranslation } = await import('../entrypoints/content/translationUtils');
+
+    const p1 = document.createElement('p');
+    p1.textContent = 'First paragraph';
+    const p2 = document.createElement('p');
+    p2.textContent = 'Second paragraph';
+    document.body.append(p1, p2);
+    applyBlockTranslation(p1, '第一段');
+    applyBlockTranslation(p2, '第二段');
+
+    const s1 = p1.querySelector<HTMLElement>('.fanyi-translation')!;
+    const s2 = p2.querySelector<HTMLElement>('.fanyi-translation')!;
+    // 模拟增量翻译/重绘后产生的混合状态
+    s1.style.setProperty('display', 'none', 'important');
+    expect(window.getComputedStyle(s1).display).toBe('none');
+    expect(window.getComputedStyle(s2).display).toBe('block');
+
+    toggleTranslation();
+    expect(window.getComputedStyle(s1).display).toBe('none');
+    expect(window.getComputedStyle(s2).display).toBe('none');
+
+    toggleTranslation();
+    expect(window.getComputedStyle(s1).display).toBe('block');
+    expect(window.getComputedStyle(s2).display).toBe('block');
+  });
+
+  it('keeps newly translated blocks hidden while translation display is hidden', async () => {
+    const { applyBlockTranslation } = await import('../entrypoints/utils/translationDisplay');
+    const { toggleTranslation } = await import('../entrypoints/content/translationUtils');
+
+    const p1 = document.createElement('p');
+    p1.textContent = 'First paragraph';
+    document.body.appendChild(p1);
+    applyBlockTranslation(p1, '第一段');
+
+    toggleTranslation();
+    expect(window.getComputedStyle(p1.querySelector<HTMLElement>('.fanyi-translation')!).display).toBe('none');
+
+    const p2 = document.createElement('p');
+    p2.textContent = 'Dynamically added paragraph';
+    document.body.appendChild(p2);
+    applyBlockTranslation(p2, '动态新增段落');
+    expect(window.getComputedStyle(p2.querySelector<HTMLElement>('.fanyi-translation')!).display).toBe('none');
+
+    toggleTranslation();
+    expect(window.getComputedStyle(p1.querySelector<HTMLElement>('.fanyi-translation')!).display).toBe('block');
+    expect(window.getComputedStyle(p2.querySelector<HTMLElement>('.fanyi-translation')!).display).toBe('block');
+  });
+
+  it('toggles orphan translations together with .fanyi-translated blocks and resets on restore', async () => {
+    const { applyBlockTranslation, isTranslationDisplayHidden } = await import('../entrypoints/utils/translationDisplay');
+    const { restoreOriginal, toggleTranslation } = await import('../entrypoints/content/translationUtils');
+
+    const p = document.createElement('p');
+    p.textContent = 'Translated block';
+    const orphan = document.createElement('span');
+    orphan.className = 'fanyi-translation';
+    orphan.textContent = '服务端译文页的孤立项';
+    document.body.append(p, orphan);
+    applyBlockTranslation(p, '已翻译块');
+
+    toggleTranslation();
+    expect(window.getComputedStyle(p.querySelector<HTMLElement>('.fanyi-translation')!).display).toBe('none');
+    expect(window.getComputedStyle(orphan).display).toBe('none');
+    expect(isTranslationDisplayHidden()).toBe(true);
+
+    restoreOriginal(undefined, true);
+    expect(isTranslationDisplayHidden()).toBeNull();
+  });
 });

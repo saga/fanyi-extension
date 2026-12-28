@@ -5,6 +5,43 @@ import { validateBlockMapping } from './mappingValidator';
 import { applyQuoteDisplay, QUOTE_BLOCK_CLASS, structuredBlockText } from './quoteDisplay';
 
 /**
+ * 页面级译文显示开关（null = 尚未切换，按 DOM 现状推断）。
+ *
+ * 动态内容翻译、滚动后重绘恢复都会调用 applyBlockTranslation 插入新的译文 span；
+ * 若它们不知道当前处于「隐藏译文」状态，就会重新冒出译文，还会让下一次切换
+ * 对部分块取反、部分块取正，导致显示状态错乱。
+ */
+let translationsHidden: boolean | null = null;
+
+export function isTranslationDisplayHidden(): boolean | null {
+  return translationsHidden;
+}
+
+export function resetTranslationDisplayState(): void {
+  translationsHidden = null;
+}
+
+export function setTranslationDisplayState(hidden: boolean | null): void {
+  translationsHidden = hidden;
+}
+
+export function isTranslationSpanHidden(el: HTMLElement): boolean {
+  return el.style.getPropertyValue('display') === 'none';
+}
+
+export function setTranslationSpansHidden(spans: HTMLElement[], hidden: boolean): void {
+  for (const el of spans) {
+    if (hidden) {
+      // 注入样式表对 .fanyi-translation 用了 display: block !important，
+      // 隐藏必须带 important 优先级。
+      el.style.setProperty('display', 'none', 'important');
+    } else {
+      el.style.removeProperty('display');
+    }
+  }
+}
+
+/**
  * Wrap translation around an element without destroying its existing children.
  *
  * Why this matters: the previous implementation used `node.textContent = ''`
@@ -71,6 +108,10 @@ export function applyBlockTranslation(
   const translationSpan = document.createElement('span');
   translationSpan.className = 'fanyi-translation';
   translationSpan.textContent = translatedText;
+  // 用户已隐藏译文时，动态新增/重绘恢复的译文也必须跟随隐藏。
+  if (translationsHidden === true) {
+    translationSpan.style.setProperty('display', 'none', 'important');
+  }
 
   node.appendChild(originalSpan);
   node.appendChild(translationSpan);
@@ -126,22 +167,18 @@ export function getOwnedTranslationSpans(node: HTMLElement): HTMLElement[] {
   ).filter((el) => el.closest('.fanyi-translated') === node);
 }
 
-export function toggleBlockTranslation(node: HTMLElement): 'hidden' | 'shown' | 'none' {
+export function toggleBlockTranslation(
+  node: HTMLElement,
+  targetHidden?: boolean,
+): 'hidden' | 'shown' | 'none' {
   // 只切换属于当前块的译文 span，避免父块 querySelector 抓到嵌套子块的译文，
   // 随后子块再切一次导致显示状态被抵消。
   const spans = getOwnedTranslationSpans(node);
   if (spans.length === 0) return 'none';
-  const currentlyHidden = spans.every((el) => el.style.getPropertyValue('display') === 'none');
-  for (const el of spans) {
-    if (currentlyHidden) {
-      el.style.removeProperty('display');
-    } else {
-      // 注入样式表对 .fanyi-translation 用了 display: block !important，
-      // 普通内联 display:none 会被压过，隐藏必须带 important 优先级。
-      el.style.setProperty('display', 'none', 'important');
-    }
-  }
-  return currentlyHidden ? 'shown' : 'hidden';
+  const currentlyHidden = spans.every(isTranslationSpanHidden);
+  const hidden = targetHidden ?? !currentlyHidden;
+  setTranslationSpansHidden(spans, hidden);
+  return hidden ? 'hidden' : 'shown';
 }
 
 /**
