@@ -27,7 +27,7 @@ export const TRANSLATION_PROVIDER_MODELS: Readonly<Record<string, readonly strin
   deepseek: ['deepseek-v4-flash', 'deepseek-v4-pro'],
   gemini: ['gemini-3.1-flash-lite', 'gemini-3.8-flash'],
   openrouter: [],
-  nvidia: [],
+  nvidia: ['thinkingmachines/inkling-2-mini', 'z-ai/glm-5.3-flash', 'qwen/qwen4-35b-a3b'],
   cloudflare: [],
 };
 
