@@ -16,7 +16,6 @@
           <label>服务
             <select v-model="modelA.provider">
               <option value="workbuddy">Workbuddy</option>
-              <option value="opencode">OpenCode</option>
             </select>
           </label>
           <label>模型标识
@@ -49,7 +48,6 @@
           <label>服务
             <select v-model="modelB.provider">
               <option value="workbuddy">Workbuddy</option>
-              <option value="opencode">OpenCode</option>
             </select>
           </label>
           <label>模型标识
@@ -91,7 +89,6 @@
             <label>服务
               <select v-model="modelC.provider">
                 <option value="workbuddy">Workbuddy</option>
-                <option value="opencode">OpenCode</option>
               </select>
             </label>
             <label>模型标识
@@ -279,7 +276,7 @@ import type { DocumentReaderPage } from '@/entrypoints/utils/document/pagination
 import { buildComparisonScopes, buildModelOptions, CURRENT_PAGE_SCOPE_KEY } from './modelComparisonOptions';
 import { getConfig, setConfig, type DocumentModelComparisonPrompts } from '@/entrypoints/utils/config';
 
-type Provider = 'workbuddy' | 'opencode';
+type Provider = 'workbuddy';
 type ThinkingMode = 'disabled' | 'adaptive' | 'enabled';
 type Effort = 'low' | 'medium' | 'high' | 'xhigh';
 type ModelChoice = { provider: Provider; model: string; thinkingMode: ThinkingMode; effort: Effort; systemPromptOverride?: string; systemPromptAppendix?: string; userPromptTemplate?: string };

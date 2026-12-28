@@ -46,11 +46,11 @@ Popup 的“其它”区域提供“导出诊断”。导出内容是最近 14 �
 
 ## 对话执行后端（独立配置）
 
-侧栏顶部可以独立选择 Vocal Saga 远端服务、Workbuddy 或 OpenCode，并配置模型、思考模式、思考强度。Workbuddy/OpenCode 的 Agent Skills 从 `vocal-saga/literature-service/skills` 服务端目录加载；扩展只保存 Skill ID。对话路由不受网页翻译/文档翻译 Provider 开关影响。
+侧栏顶部可以独立选择 Vocal Saga 远端服务或本机 Workbuddy，并配置模型、思考模式、思考强度。Workbuddy 的 Agent Skills 从 `vocal-saga/literature-service/skills` 服务端目录加载；扩展只保存 Skill ID。对话路由不受网页翻译/文档翻译 Provider 开关影响。
 
-## 本机 Workbuddy / OpenCode Provider（可选）
+## 本机 Workbuddy Provider（可选）
 
-网页/文档翻译的本机 Provider 与网页侧栏对话是两套独立路由。翻译是否使用本机 Workbuddy/OpenCode 仍由原有翻译设置决定；侧栏对话可单独选择 Vocal Saga 远端服务、Workbuddy 或 OpenCode。远端对话调用 Vocal Saga Cloud 的 `/api/v1/chat/completions`；本地对话调用 `literature-service` 的独立 `/api/agent/chat`，并从服务端 `/api/agent/skills` 读取可选 Agent Skills。普通网页对话不进入文档翻译 Pipeline。
+网页/文档翻译的本机 Provider 与网页侧栏对话是两套独立路由。翻译是否使用本机 Workbuddy 仍由原有翻译设置决定；侧栏对话可单独选择 Vocal Saga 远端服务或本机 Workbuddy。远端对话调用 Vocal Saga Cloud 的 `/api/v1/chat/completions`；本地对话调用 `literature-service` 的独立 `/api/agent/chat`，并从服务端 `/api/agent/skills` 读取可选 Agent Skills。普通网页对话不进入文档翻译 Pipeline。
 
 本机模式返回 HTTP 502 时，扩展日志会显示本机错误类型、request ID 和模型输出长度；本机终端使用同一 request ID 输出请求阶段、provider/model、耗时和堆栈。若出现“返回内容不是有效 JSON”，请查看终端中 `invalid-json` 的响应预览，或检查 `GET /api/history?limit=30`。默认只在解析失败时记录最多 600 字符预览；设置 `LOCAL_AGENT_LOG_RESPONSE_PREVIEW=false` 可关闭。
 
@@ -63,11 +63,11 @@ npm run literature:install
 npm run literature:start
 ```
 
-默认监听 `http://127.0.0.1:8789`。需事先完成 Workbuddy/CodeBuddy SDK 登录，或安装并登录 OpenCode CLI。服务只绑定 loopback，不要通过局域网地址、反向代理或隧道公开。
+默认监听 `http://127.0.0.1:8789`。需事先完成 Workbuddy/CodeBuddy SDK 登录。服务只绑定 loopback，不要通过局域网地址、反向代理或隧道公开。
 
 ### 配置扩展
 
-在 Popup 中开启“使用本机 Workbuddy/OpenCode 翻译”，选择本机运行时，并点击“测试本机服务连接”。本机服务地址通常保持默认值；模型覆盖和 Token 都是可选项。如果服务端设置了 `LOCAL_AGENT_TOKEN`，扩展中必须填写相同 Token。
+在 Popup 中开启“使用本机 Workbuddy 翻译”，并点击“测试本机服务连接”。本机服务地址通常保持默认值；模型覆盖和 Token 都是可选项。如果服务端设置了 `LOCAL_AGENT_TOKEN`，扩展中必须填写相同 Token。
 
 本机服务使用 SQLite 保存请求历史、翻译缓存和文档恢复副本，默认数据库位于 `~/.vocal-saga-local-agent/local-agent.sqlite`。请求正文是否记录由 `LOCAL_AGENT_STORE_CONTENT` 控制；翻译缓存和文档检查点是独立业务数据，不受该选项关闭影响。更多配置、数据上限和清理方法见 [本机服务说明](https://github.com/devweekly/vocal-saga/blob/main/literature-service/README.md)。
 
@@ -254,7 +254,7 @@ C4Context
     System(cloud, "Vocal Saga Cloud API", "Remote translation API / OpenAI-compatible proxy")
     System(local, "Vocal Saga Literature Service", "Optional loopback-only local HTTP service")
     System_Ext(remoteModel, "Remote model providers", "DeepSeek and configured compatible providers")
-    System_Ext(localModel, "Local model runtime", "Workbuddy/CodeBuddy SDK or OpenCode CLI")
+    System_Ext(localModel, "Local model runtime", "Workbuddy/CodeBuddy SDK")
     Rel(reader, extension, "Uses")
     Rel(extension, cloud, "HTTPS when remote mode is selected")
     Rel(extension, local, "127.0.0.1 when Literature Service mode is selected")
@@ -278,7 +278,7 @@ C4Container
         ContainerDb(sqlite, "SQLite", "node:sqlite", "Translation cache, request history, source revisions, candidates and findings")
     }
     System_Ext(cloud, "Vocal Saga Cloud API", "Cloudflare Workers / Hono")
-    System_Ext(localRuntime, "Workbuddy/CodeBuddy or OpenCode", "Local model runtime")
+    System_Ext(localRuntime, "Workbuddy/CodeBuddy", "Local model runtime")
     Rel(content, background, "Message passing")
     Rel(background, store, "Read/write cache and settings")
     Rel(document, store, "Reader state and recovery snapshot")

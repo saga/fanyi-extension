@@ -26,7 +26,7 @@ export interface WorkspacePrompt {
   userPromptTemplate: string;
   sourceLang: string;
   targetLang: string;
-  provider: 'workbuddy' | 'opencode';
+  provider: 'workbuddy';
   model: string;
   translationMode: 'technical' | 'literary';
   literaryReview: boolean;

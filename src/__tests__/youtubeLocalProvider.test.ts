@@ -17,9 +17,9 @@ describe('YouTube captions with the local Agent provider', () => {
     vi.clearAllMocks();
     mocks.getConfig.mockResolvedValue({
       useLocalAgent: true,
-      localAgentProvider: 'opencode',
+      localAgentProvider: 'workbuddy',
       localAgentUrl: 'http://127.0.0.1:8789/',
-      localAgentModel: 'openai/gpt-5.4',
+      localAgentModel: 'claude-sonnet-example',
       localAgentToken: '',
     });
     fetchMock.mockResolvedValue({
@@ -49,7 +49,7 @@ describe('YouTube captions with the local Agent provider', () => {
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
 
     const body = JSON.parse(String(init.body));
-    expect(body.model).toBe('opencode:openai/gpt-5.4');
+    expect(body.model).toBe('workbuddy:claude-sonnet-example');
     expect(body.messages[0].content).toContain('Translate English subtitles');
     expect(result.get('caption-1')).toBe('你好');
   });
@@ -63,7 +63,7 @@ describe('YouTube captions with the local Agent provider', () => {
           message: 'Literature Service 返回内容不是有效 JSON',
           type: 'local_agent_error',
           request_id: 'yt-local-req-502',
-          provider: 'opencode',
+          provider: 'workbuddy',
         },
       }),
     });

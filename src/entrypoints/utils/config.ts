@@ -8,8 +8,8 @@ export interface ShortcutConfig {
   toggleTranslation: string;
 }
 
-export type Provider = 'deepseek' | 'cloudflare' | 'openrouter' | 'nvidia' | 'gemini' | 'opencode';
-export type LocalAgentProvider = 'workbuddy' | 'opencode';
+export type Provider = 'deepseek' | 'cloudflare' | 'openrouter' | 'nvidia' | 'gemini';
+export type LocalAgentProvider = 'workbuddy';
 export type DocumentCodeBuddyTaskKey = 'translation' | 'accuracyReview' | 'styleReview' | 'chineseEditorial' | 'literaryAnalysis' | 'contextGraph';
 export type DocumentCodeBuddyThinkingMode = 'disabled' | 'adaptive' | 'enabled';
 export type DocumentCodeBuddyEffort = 'low' | 'medium' | 'high' | 'xhigh';
@@ -103,7 +103,7 @@ export interface Config {
   useServerTranslation: boolean;
   /** 服务端翻译地址，留空时使用默认地址 */
   serverUrl: string;
-  /** 直接把翻译请求交给本机的 Workbuddy/OpenCode Provider。启用后优先于远程服务设置。 */
+  /** 直接把翻译请求交给本机的 Workbuddy Provider。启用后优先于远程服务设置。 */
   useLocalAgent: boolean;
   localAgentProvider: LocalAgentProvider;
   /** 本机服务根地址，不包含 /v1/chat/completions。 */
@@ -114,7 +114,7 @@ export interface Config {
   localAgentToken: string;
 
   /** 对话执行后端独立于翻译路由：remote 使用 Vocal Saga Cloud API；本地使用 Literature Service。 */
-  chatBackend: 'remote' | 'translation' | 'workbuddy' | 'opencode' | 'api';
+  chatBackend: 'remote' | 'translation' | 'workbuddy' | 'api';
   chatProvider: 'deepseek' | 'gemini' | 'openai' | 'compatible';
   chatApiBaseUrl: string;
   chatApiKey: string;
@@ -393,11 +393,12 @@ export async function getConfig(): Promise<Config> {
     modelC: normalizeComparisonPrompt(comparisonPrompts.modelC),
   };
   merged.documentReviewStrength = normalizeDocumentReviewStrength(merged.documentReviewStrength);
-  // Cloudflare / OpenCode 已从服务端翻译 Provider 选项移除。旧配置里残留的值归一到
-  // DeepSeek，避免 select 无匹配项显示空白、并把已不支持的 provider 发给服务端。
-  // 本机 Agent 的 localAgentProvider / documentLocalAgentProvider 仍保留 OpenCode，不受影响。
+  // 服务端翻译 Provider 白名单不含 Cloudflare / OpenCode；旧配置里残留的值归一到 DeepSeek。
+  // 本机 Agent 仅支持 Workbuddy，旧配置里残留的 OpenCode 归一到 Workbuddy。
   merged.provider = normalizeRemoteTranslationProvider(merged.provider);
   merged.documentProvider = normalizeRemoteTranslationProvider(merged.documentProvider);
+  merged.localAgentProvider = 'workbuddy';
+  merged.documentLocalAgentProvider = 'workbuddy';
   // 文档翻译默认不指定源语言：空值或缺失一律按 auto 处理，由模型自行判断原文语言。
   // 显式选过具体语言的用户保持原值，这里只兜住空值，避免下拉框显示空白、请求里发出空字符串。
   merged.documentSourceLang = String(merged.documentSourceLang || '').trim() || 'auto';

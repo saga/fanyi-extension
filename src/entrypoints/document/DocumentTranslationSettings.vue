@@ -55,7 +55,6 @@
         <span>Literature Service</span>
         <select v-model="config.documentLocalAgentProvider" @change="saveConfig('documentLocalAgentProvider')">
           <option value="workbuddy">Workbuddy / CodeBuddy SDK</option>
-          <option value="opencode">OpenCode CLI</option>
         </select>
       </label>
       <label class="setting-field">

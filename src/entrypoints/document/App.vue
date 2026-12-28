@@ -3235,7 +3235,7 @@ async function applyWorkspacePromptConfig(
       documentPromptStyle: (typeof promptConfig.promptStyle === 'string' && promptConfig.promptStyle
         ? promptConfig.promptStyle
         : readerConfig.value?.documentPromptStyle || 'default') as Config['documentPromptStyle'],
-      documentLocalAgentProvider: promptConfig.provider === 'opencode' ? 'opencode' : 'workbuddy',
+      documentLocalAgentProvider: 'workbuddy',
       documentLocalAgentModel: typeof promptConfig.model === 'string' ? promptConfig.model : 'auto',
       // 任务级模型 / 思考 / 强度 / Cache 也在 Prompt 修订里；load back 时必须一起读回，
       // 否则 UI 显示 hy4flash、服务端却跑 minimax，这类漂移不会再静默发生。

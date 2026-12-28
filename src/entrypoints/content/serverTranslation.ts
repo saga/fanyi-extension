@@ -169,6 +169,48 @@ function getDefaultServerUrl(config: Config): string {
   return config.serverUrl?.trim() || 'https://s.sunxiunan.com/fanyi/page';
 }
 
+/** 大页面分批翻译：单批与服务端 /fanyi/blocks 的预算保持一致，控制 Workers CPU 占用。 */
+const BLOCKS_BATCH_MAX_CHARS = 40_000;
+const BLOCKS_BATCH_MAX_BLOCKS = 150;
+const SERVER_BATCHES_THRESHOLD_CHARS = 40_000;
+const SERVER_BATCHES_THRESHOLD_BLOCKS = 150;
+
+/** 由服务端翻译地址派生 /fanyi/blocks 地址。 */
+export function getBlocksServerUrl(config: Config): string {
+  const configured = config.serverUrl?.trim();
+  if (!configured) return 'https://s.sunxiunan.com/fanyi/blocks';
+  try {
+    const url = new URL(configured);
+    url.pathname = url.pathname.replace(/\/fanyi\/page\/?$/, '') + '/fanyi/blocks';
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return 'https://s.sunxiunan.com/fanyi/blocks';
+  }
+}
+
+/** 按文本预算把 blocks 切成顺序批次，保持原块顺序与 id 不变。 */
+export function splitBlocksIntoBatches(blocks: TextBlock[]): TextBlock[][] {
+  const batches: TextBlock[][] = [];
+  let current: TextBlock[] = [];
+  let chars = 0;
+  for (const block of blocks) {
+    if (
+      current.length > 0 &&
+      (current.length >= BLOCKS_BATCH_MAX_BLOCKS || chars + block.text.length > BLOCKS_BATCH_MAX_CHARS)
+    ) {
+      batches.push(current);
+      current = [];
+      chars = 0;
+    }
+    current.push(block);
+    chars += block.text.length;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
 /** 翻译服务端响应只需这几个字段；background 回退路径用普通对象满足同一契约。 */
 interface ServerHttpResponse {
   ok: boolean;
@@ -643,6 +685,139 @@ export async function translateBlocksViaServer(
 }
 
 /**
+ * 大页面分批翻译：逐批向 /fanyi/blocks 发送纯 blocks，全部成功后统一回填。
+ * 不传整页 HTML，避免服务端 linkedom 解析/序列化触发 Workers Free CPU 上限。
+ */
+export async function translateViaServerBatches(
+  config: Config,
+  blocks: TextBlock[],
+  nodeMap: Map<string, Node>,
+  clientRunId = createTranslationRunId(),
+  state?: TranslationState,
+): Promise<ServerApplyResult> {
+  const runStartedAt = Date.now();
+  const provider = config.provider || 'deepseek';
+  const apiKey = config.deepseekApiKey?.trim();
+  const batches = splitBlocksIntoBatches(blocks);
+  const url = window.location.href;
+  void recordTranslationDiagnostic({
+    runId: clientRunId, surface: 'web', stage: 'server-run', status: 'started',
+    details: { blockCount: blocks.length, provider, qualityMode: config.webEnhancedQuality ? 'enhanced' : 'fast', route: 'batches' },
+  });
+
+  const translations = new Map<string, string>();
+  for (let i = 0; i < batches.length; i++) {
+    const batch = batches[i]!;
+    const batchIndex = i + 1;
+    const body: Record<string, unknown> = {
+      url,
+      title: document.title || '',
+      blocks: batch.map(({ id, tag, text }) => ({ id, tag, text })),
+      source: config.sourceLang,
+      target: config.targetLang,
+      provider,
+      promptStyle: config.promptStyle,
+      translationMode: 'technical',
+      qualityMode: config.webEnhancedQuality ? 'enhanced' : 'fast',
+      contentHash: computeBlocksFingerprint(batch),
+      client: buildClientInfo(),
+      sessionId: getSessionId(),
+      batchIndex,
+      batchCount: batches.length,
+    };
+    if (provider === 'deepseek' && apiKey) body.apiKey = apiKey;
+    const requestBody = JSON.stringify(body);
+    const requestStartedAt = Date.now();
+    void recordTranslationDiagnostic({
+      runId: clientRunId, surface: 'web', stage: 'server-request', status: 'started',
+      details: { requestBytes: utf8ByteLength(requestBody), blockCount: batch.length, provider, batchIndex },
+    });
+    let response: ServerHttpResponse;
+    try {
+      response = await requestTranslationServer(getBlocksServerUrl(config), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
+        body: requestBody,
+      });
+      void recordTranslationDiagnostic({
+        runId: clientRunId, surface: 'web', stage: 'server-request', status: 'completed',
+        durationMs: Date.now() - requestStartedAt,
+        details: { batchIndex, httpStatus: response.status, ...(response.headers?.get?.('X-Request-Id') ? { serviceRequestId: response.headers.get('X-Request-Id')! } : {}) },
+      });
+    } catch (networkErr) {
+      void recordTranslationDiagnostic({
+        runId: clientRunId, surface: 'web', stage: 'server-request', status: 'failed',
+        durationMs: Date.now() - requestStartedAt,
+        details: { batchIndex, errorType: networkErr instanceof Error ? networkErr.name : 'unknown' },
+      });
+      void recordTranslationDiagnostic({
+        runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed',
+        durationMs: Date.now() - runStartedAt, details: { provider, route: 'batches' },
+      });
+      const msg = networkErr instanceof Error ? networkErr.message : String(networkErr);
+      throw new ServerTranslationError(
+        `第 ${batchIndex}/${batches.length} 批服务端翻译网络请求失败（${msg}）。已尝试后台通道重试；若仍失败请检查网络或该页面的 CSP 设置。`,
+        0,
+      );
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => '');
+      let detail = errorBody.substring(0, 500);
+      try {
+        const parsed = JSON.parse(errorBody) as Record<string, unknown>;
+        if (typeof parsed.error === 'string' && parsed.error.trim()) detail = parsed.error.trim();
+        if (typeof parsed.detail === 'string' && parsed.detail.trim() && parsed.detail.trim() !== detail) {
+          detail += ` — ${parsed.detail.trim().substring(0, 300)}`;
+        }
+      } catch { /* Keep plain response body. */ }
+      void recordTranslationDiagnostic({
+        runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed',
+        durationMs: Date.now() - runStartedAt, details: { httpStatus: response.status, provider, route: 'batches' },
+      });
+      throw new ServerTranslationError(
+        `第 ${batchIndex}/${batches.length} 批服务端翻译失败: ${response.status} ${response.statusText}` +
+          (detail ? ` — ${detail}` : ''),
+        response.status,
+      );
+    }
+
+    let payload: { translations?: Record<string, unknown> };
+    try {
+      payload = JSON.parse(await response.text()) as { translations?: Record<string, unknown> };
+    } catch {
+      throw new ServerTranslationError(`第 ${batchIndex}/${batches.length} 批服务端返回了非法 JSON`, response.status);
+    }
+    if (!payload || typeof payload.translations !== 'object' || payload.translations === null) {
+      throw new ServerTranslationError(`第 ${batchIndex}/${batches.length} 批服务端响应缺少 translations`, response.status);
+    }
+    for (const block of batch) {
+      const text = payload.translations[block.id];
+      if (typeof text === 'string' && text.trim()) translations.set(block.id, text);
+    }
+  }
+
+  const translatedIds = new Set<string>();
+  for (const block of blocks) {
+    const text = translations.get(block.id);
+    if (!text || text === block.text) continue;
+    const node = nodeMap.get(block.id);
+    if (node instanceof HTMLElement) {
+      applyBlockTranslation(node, text);
+      translatedIds.add(block.id);
+      state?.translatedTexts.set(block.id, text);
+      state?.translatedBlocks.add(block.id);
+    }
+  }
+  void recordTranslationDiagnostic({
+    runId: clientRunId, surface: 'web', stage: 'server-run', status: 'completed',
+    durationMs: Date.now() - runStartedAt,
+    details: { blockCount: blocks.length, translatedBlocks: translatedIds.size, provider, route: 'batches' },
+  });
+  return { translatedIds, mismatched: 0 };
+}
+
+/**
  * Translate the current webpage through /fanyi/page and apply returned bilingual spans.
  * Any HTTP, network or mapping error is surfaced to the caller; do not silently fall back.
  */
@@ -659,8 +834,8 @@ export async function translateViaServer(
   const serverUrl = getDefaultServerUrl(config);
   const url = window.location.href;
   // 服务端翻译使用的 LLM 提供方，直接复用本地 provider 配置
-  // （deepseek/openrouter/nvidia/cloudflare/gemini/opencode）。
-  // 服务端 /fanyi/page 根据 provider 字段选择对应的 LLM。
+  // （deepseek/openrouter/nvidia/cloudflare/gemini）。
+  // 服务端 /fanyi/page 与 /fanyi/blocks 根据 provider 字段选择对应的 LLM。
   const provider = config.provider || 'deepseek';
 
   const apiKey = config.deepseekApiKey?.trim();
@@ -669,6 +844,13 @@ export async function translateViaServer(
   if (provider === 'deepseek' && !apiKey) {
     void recordTranslationDiagnostic({ runId: clientRunId, surface: 'web', stage: 'server-run', status: 'failed', durationMs: Date.now() - runStartedAt, details: { errorType: 'missing-api-key', provider } });
     throw new Error('DeepSeek API Key 未配置，服务端翻译（DeepSeek）需要 API Key');
+  }
+
+  // 大页面改走分批纯文本端点：Workers Free 每请求 CPU 上限无法承受
+  // 2.6 MB HTML 的 linkedom 解析与序列化。小页面继续走 /fanyi/page 以复用 D1 页级缓存。
+  const totalChars = blocks.reduce((sum, block) => sum + block.text.length, 0);
+  if (totalChars > SERVER_BATCHES_THRESHOLD_CHARS || blocks.length > SERVER_BATCHES_THRESHOLD_BLOCKS) {
+    return translateViaServerBatches(config, blocks, nodeMap, clientRunId, state);
   }
 
   const prepareStartedAt = Date.now();

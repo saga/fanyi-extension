@@ -157,7 +157,7 @@ export async function translateBatch(
 
     const override = (config.localAgentModel || 'auto').trim();
     const model = override && override.toLowerCase() !== 'auto'
-      ? (/^(workbuddy|opencode):/i.test(override)
+      ? (/^workbuddy:/i.test(override)
         ? override
         : (config.localAgentProvider || 'workbuddy') + ':' + override)
       : (config.localAgentProvider || 'workbuddy');

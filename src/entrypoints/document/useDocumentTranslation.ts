@@ -54,9 +54,9 @@ export interface TranslateOptions {
   translationMode?: TranslationMode;
   /** 跟随扩展全局设置：将已重建的作品片段交给 vocal-saga 服务端翻译。 */
   useServerTranslation?: boolean;
-  /** 本机 Workbuddy/OpenCode Provider；启用时不调用远程 document endpoint。 */
+  /** 本机 Workbuddy Provider；启用时不调用远程 document endpoint。 */
   useLocalAgent?: boolean;
-  localAgentProvider?: 'workbuddy' | 'opencode';
+  localAgentProvider?: 'workbuddy';
   localAgentUrl?: string;
   localAgentModel?: string;
   localAgentToken?: string;

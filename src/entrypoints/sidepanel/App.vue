@@ -75,7 +75,6 @@
             <option value="translation">沿用网页翻译配置</option>
             <option value="remote">Vocal Saga 远端服务</option>
             <option value="workbuddy">本地 Workbuddy</option>
-            <option value="opencode">本地 OpenCode</option>
             <option value="api">直接调用模型 API</option>
           </select>
         </label>
@@ -492,7 +491,7 @@ const currentPort = ref<browser.Runtime.Port | null>(null);
 // 手动输入上下文模式：自动读取失败时启用，让用户粘贴正文继续对话
 const manualMode = ref(false);
 const manualText = ref('');
-const chatBackend = ref<'translation' | 'remote' | 'workbuddy' | 'opencode' | 'api'>('translation');
+const chatBackend = ref<'translation' | 'remote' | 'workbuddy' | 'api'>('translation');
 const chatProvider = ref<'deepseek' | 'gemini' | 'openai' | 'compatible'>('deepseek');
 const chatApiBaseUrl = ref('');
 const chatApiKey = ref('');
@@ -536,7 +535,7 @@ const pageControlSourceLabel = computed(() => {
 });
 const translationRouteLabel = computed(() => {
   if (translationUseLocalAgent.value) {
-    return `本机 ${translationLocalProvider.value === 'opencode' ? 'OpenCode' : 'Workbuddy'}`;
+    return '本机 Workbuddy';
   }
   return translationProvider.value === 'deepseek'
     ? 'DeepSeek'
@@ -548,10 +547,10 @@ const translationRemoteSupported = computed(() => isRemoteChatProvider(translati
 const backendSummary = computed(() => chatBackend.value === 'api'
   ? `${chatProvider.value} · ${chatModel.value || '默认模型'}`
   : chatBackend.value === 'translation' ? `沿用翻译 · ${translationRouteLabel.value} · ${chatModel.value || '默认模型'}`
-  : chatBackend.value === 'remote' ? 'Vocal Saga' : chatBackend.value === 'workbuddy' ? 'Workbuddy' : chatBackend.value === 'opencode' ? 'OpenCode' : '模型 API');
+  : chatBackend.value === 'remote' ? 'Vocal Saga' : chatBackend.value === 'workbuddy' ? 'Workbuddy' : '模型 API');
 const translationRouteHint = computed(() => {
   if (translationUseLocalAgent.value) {
-    return `复用网页翻译的本机 ${translationLocalProvider.value === 'opencode' ? 'OpenCode' : 'Workbuddy'} 服务和模型，不会切到云端。`;
+    return '复用网页翻译的本机 Workbuddy 服务和模型，不会切到云端。';
   }
   if (translationProvider.value === 'deepseek') {
     return '复用网页翻译的服务端地址和 DeepSeek API Key，不需要另填远端 Token。';
@@ -666,7 +665,7 @@ async function loadChatOptions() {
   const obsoleteDefaultModel = (chatProvider.value === 'deepseek' && ['deepseek-chat', 'deepseek-flash'].includes(savedModel))
     || (chatProvider.value === 'gemini' && savedModel === 'gemini-2.5-flash');
   const translationModelProvider = translationUseLocalAgent.value
-    ? (translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy')
+    ? 'workbuddy'
     : translationProvider.value;
   const localAgentModel = config.localAgentModel && config.localAgentModel !== 'auto' ? config.localAgentModel : '';
   const defaultTranslation = translationUseLocalAgent.value
@@ -691,7 +690,7 @@ async function refreshChatOptions() {
   chatOptionsError.value = '';
   const applyTranslationSuggestions = () => {
     const provider = translationUseLocalAgent.value
-      ? (translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy')
+      ? 'workbuddy'
       : translationProvider.value;
     availableModels.value = translationProviderModelChoices(provider, chatModel.value)
       .map((id) => ({ id }));
@@ -703,7 +702,7 @@ async function refreshChatOptions() {
       return;
     }
     if (chatBackend.value === 'translation' && translationUseLocalAgent.value) {
-      await loadLocalAgentOptions(translationLocalProvider.value === 'opencode' ? 'opencode' : 'workbuddy');
+      await loadLocalAgentOptions('workbuddy');
       return;
     }
     if (chatBackend.value === 'translation' && translationProvider.value !== 'deepseek') {
@@ -738,7 +737,7 @@ async function refreshChatOptions() {
   }
 }
 
-async function loadLocalAgentOptions(provider: 'workbuddy' | 'opencode') {
+async function loadLocalAgentOptions(provider: 'workbuddy') {
   const config = await getConfig();
   const base = (config.localAgentUrl || 'http://127.0.0.1:8789').replace(/\/+$/, '');
   const headers: Record<string, string> = config.localAgentToken ? { Authorization: 'Bearer ' + config.localAgentToken } : {};

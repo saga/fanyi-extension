@@ -18,7 +18,7 @@
 
     <section v-if="!useLocalAgent" class="agent-notice">
       <strong>需要先启用 Literature Service</strong>
-      <p>在“设置与记忆”里启用 Workbuddy 或 OpenCode 后即可开始。</p>
+      <p>在“设置与记忆”里启用 Workbuddy 后即可开始。</p>
     </section>
 
     <section
@@ -484,7 +484,7 @@ const props = defineProps<{
   translationMode: 'technical' | 'literary';
   literaryReview: boolean;
   useLocalAgent: boolean;
-  localAgentProvider: 'workbuddy' | 'opencode';
+  localAgentProvider: 'workbuddy';
   localAgentUrl: string;
   localAgentModel: string;
   localAgentToken: string;

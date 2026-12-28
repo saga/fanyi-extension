@@ -5,6 +5,8 @@ import {
   checkServerCache,
   applyServerTranslatedHtml,
   computeBlocksFingerprint,
+  getBlocksServerUrl,
+  splitBlocksIntoBatches,
 } from '../entrypoints/content/serverTranslation';
 import type { Config } from '../entrypoints/utils/config';
 import type { TextBlock } from '../entrypoints/utils/blockExtractor';
@@ -739,5 +741,96 @@ describe('applyServerTranslatedHtml', () => {
     expect(computeBlocksFingerprint(base)).not.toBe(computeBlocksFingerprint(changedProse));
     expect(computeBlocksFingerprint(base)).not.toBe(computeBlocksFingerprint(changedPercentage));
     expect(computeBlocksFingerprint(base)).toBe(computeBlocksFingerprint(changedCounter));
+  });
+});
+
+describe('translateViaServer (batched blocks)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    vi.clearAllMocks();
+    diagnosticStorage.state.rows = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function makeLargePage(blockCount: number) {
+    const blocks: TextBlock[] = [];
+    const parts: string[] = [];
+    for (let i = 0; i < blockCount; i++) {
+      const id = `b${i + 1}`;
+      const text = `Paragraph ${i + 1}: ${'content '.repeat(20)}`;
+      blocks.push({ id, xpath: '', tag: 'p', text });
+      parts.push(`<p data-fanyi-block-id="${id}">${text}</p>`);
+    }
+    document.documentElement.innerHTML = `<html><body><main>${parts.join('')}</main></body></html>`;
+    const nodeMap = new Map<string, Node>(
+      blocks.map((block) => [block.id, document.querySelector(`[data-fanyi-block-id="${block.id}"]`)!]),
+    );
+    return { blocks, nodeMap };
+  }
+
+  it('splits blocks by both text budget and block count', () => {
+    const small = Array.from({ length: 10 }, (_, i) => ({ id: `b${i}`, xpath: '', tag: 'p', text: 'x'.repeat(100) }));
+    expect(splitBlocksIntoBatches(small)).toHaveLength(1);
+
+    const many = Array.from({ length: 301 }, (_, i) => ({ id: `b${i}`, xpath: '', tag: 'p', text: 'x' }));
+    const batches = splitBlocksIntoBatches(many);
+    expect(batches.map((b) => b.length)).toEqual([150, 150, 1]);
+
+    const long = Array.from({ length: 20 }, (_, i) => ({ id: `b${i}`, xpath: '', tag: 'p', text: 'y'.repeat(3000) }));
+    expect(splitBlocksIntoBatches(long).every((b) => b.reduce((n, x) => n + x.text.length, 0) <= 40_000)).toBe(true);
+  });
+
+  it('derives /fanyi/blocks from a custom serverUrl', () => {
+    expect(getBlocksServerUrl(baseConfig)).toBe('https://s.sunxiunan.com/fanyi/blocks');
+    expect(getBlocksServerUrl({ ...baseConfig, serverUrl: 'https://example.com/fanyi/page?x=1' }))
+      .toBe('https://example.com/fanyi/blocks');
+  });
+
+  it('sends blocks-only batches to /fanyi/blocks and applies all translations', async () => {
+    const { blocks, nodeMap } = makeLargePage(160);
+    fetchMock.mockImplementation(async (_url: string, init: any) => {
+      const payload = JSON.parse(init.body);
+      const translations: Record<string, string> = {};
+      for (const block of payload.blocks) translations[block.id] = `译:${block.text.slice(0, 12)}`;
+      return new Response(JSON.stringify({ translations, missingIds: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const result = await translateViaServer(baseConfig, blocks, nodeMap);
+    expect(result.translatedIds.size).toBe(160);
+    expect(applyBlockTranslation).toHaveBeenCalledTimes(160);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [firstUrl, firstInit] = fetchMock.mock.calls[0]!;
+    expect(firstUrl).toBe('https://s.sunxiunan.com/fanyi/blocks');
+    const firstBody = JSON.parse(firstInit.body);
+    expect(firstBody.html).toBeUndefined();
+    expect(firstBody.blocks).toHaveLength(150);
+    expect(firstBody.batchCount).toBe(2);
+    expect(firstBody.batchIndex).toBe(1);
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body).blocks).toHaveLength(10);
+  });
+
+  it('reports the failing batch and does not apply partial translations', async () => {
+    const { blocks, nodeMap } = makeLargePage(160);
+    fetchMock.mockImplementation(async (_url: string, init: any) => {
+      const payload = JSON.parse(init.body);
+      if (payload.batchIndex === 2) {
+        return new Response(JSON.stringify({ error: 'Translation produced no results' }), { status: 500 });
+      }
+      const translations: Record<string, string> = {};
+      for (const block of payload.blocks) translations[block.id] = `译:${block.text.slice(0, 12)}`;
+      return new Response(JSON.stringify({ translations, missingIds: [] }), { status: 200 });
+    });
+
+    await expect(translateViaServer(baseConfig, blocks, nodeMap)).rejects.toThrow('第 2/2 批服务端翻译失败: 500');
+    expect(applyBlockTranslation).not.toHaveBeenCalled();
   });
 });

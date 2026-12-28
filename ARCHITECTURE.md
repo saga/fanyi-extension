@@ -6,7 +6,7 @@
 
 ### 1.1 定位
 
-浏览器扩展，将网页正文逐块翻译为中文（或其他目标语言），以双语对照方式显示。翻译路由仍包括直连 Provider、远程 Vocal Saga 服务和本机 Workbuddy/OpenCode Agent。侧栏对话另有独立执行后端选择：Vocal Saga Cloud `/api/v1/chat/completions`，或本机 `literature-service` `/api/agent/chat`。本机对话可选择服务端 Agent Skills，不创建 Document Project / Translation Run，也不触发文档翻译 Pipeline。
+浏览器扩展，将网页正文逐块翻译为中文（或其他目标语言），以双语对照方式显示。翻译路由仍包括直连 Provider、远程 Vocal Saga 服务和本机 Workbuddy Agent。侧栏对话另有独立执行后端选择：Vocal Saga Cloud `/api/v1/chat/completions`，或本机 `literature-service` `/api/agent/chat`。本机对话可选择服务端 Agent Skills，不创建 Document Project / Translation Run，也不触发文档翻译 Pipeline。
 
 ### 1.2 技术栈
 
@@ -14,7 +14,7 @@
 |------|------|
 | 扩展框架 | WXT (v0.20+) — 基于 Vite 的 WebExtension 开发框架 |
 | 前端框架 | Vue 3 (popup 配置 UI) |
-| 翻译引擎 | DeepSeek API（直连模式）；本机 Workbuddy/OpenCode Agent；可选 Vocal Saga 远程翻译服务 |
+| 翻译引擎 | DeepSeek API（直连模式）；本机 Workbuddy Agent；可选 Vocal Saga 远程翻译服务 |
 | 正文提取 | 自研 blockExtractor + @mozilla/readability fallback |
 | 术语提取 | compromise NLP 库 + 自研规则 |
 | 测试 | Vitest + jsdom |
@@ -152,8 +152,8 @@ fanyi-extension/
 │ Literature Service │ │ Vocal Saga     │ │ DeepSeek API     │
 │ 127.0.0.1:8789 │ │ /fanyi/page    │ │ api.deepseek.com │
 │ Express + TS   │ │ 远程服务模式    │ │ 直连模式          │
-│ Workbuddy/     │ └────────────────┘ └──────────────────┘
-│ OpenCode + SQLite│
+│ Workbuddy +    │ └────────────────┘ └──────────────────┘
+│ SQLite         │
 └────────────────┘
 
 路由原则：useLocalAgent=true 时强制使用本机；失败即返回错误。
@@ -585,8 +585,8 @@ interface Config {
   shortcuts: ShortcutConfig;    // 快捷键
   useServerTranslation: boolean; // 是否使用 Vocal Saga 远程服务
   serverUrl: string;             // 远程服务地址
-  useLocalAgent: boolean;         // 是否强制走本机 Workbuddy/OpenCode Provider
-  localAgentProvider: 'workbuddy' | 'opencode';
+  useLocalAgent: boolean;         // 是否强制走本机 Workbuddy Provider
+  localAgentProvider: 'workbuddy';
   localAgentUrl: string;          // 默认 http://127.0.0.1:8789
   localAgentModel: string;        // auto 或具体模型覆盖
   localAgentToken: string;        // 可选；与服务端 LOCAL_AGENT_TOKEN 一致
@@ -690,7 +690,7 @@ handleFullTranslation()
     └── setupDynamicContentObserver()
 ```
 
-### 8.2 本机 Workbuddy/OpenCode Provider 模式（强制本机）
+### 8.2 本机 Workbuddy Provider 模式（强制本机）
 
 ```
 用户启动翻译 / YouTube 字幕 / 文档翻译
@@ -701,7 +701,7 @@ handleFullTranslation()
               │
               ▼
        literature-service（Express + TypeScript）
-              ├── Workbuddy SDK 或 OpenCode CLI
+              ├── Workbuddy SDK
               ├── request ID + provider/model + 耗时/输出长度 + 错误堆栈日志
               └── SQLite 请求历史、翻译缓存和文档恢复副本
 

@@ -5,9 +5,9 @@ describe('resolveTranslationChatRoute', () => {
   it('本机模式始终走 Literature Service，不因 Provider 切到云端', () => {
     expect(resolveTranslationChatRoute({
       useLocalAgent: true,
-      localAgentProvider: 'opencode',
+      localAgentProvider: 'workbuddy',
       provider: 'deepseek',
-    })).toEqual({ kind: 'local-agent', agentProvider: 'opencode' });
+    })).toEqual({ kind: 'local-agent', agentProvider: 'workbuddy' });
   });
 
   it('DeepSeek 使用客户端 Key 直连/代理由服务端 client-key 路由', () => {
@@ -26,12 +26,12 @@ describe('resolveTranslationChatRoute', () => {
     })).toEqual({ kind: 'translation-config', provider });
   });
 
-  it('OpenCode 未启用本机模式时明确标记 unsupported', () => {
+  it('未知 Provider 明确标记 unsupported', () => {
     expect(resolveTranslationChatRoute({
       useLocalAgent: false,
       localAgentProvider: 'workbuddy',
-      provider: 'opencode',
-    })).toEqual({ kind: 'unsupported', provider: 'opencode' });
+      provider: 'unknown' as any,
+    })).toEqual({ kind: 'unsupported', provider: 'unknown' });
   });
 });
 

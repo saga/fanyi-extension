@@ -144,7 +144,7 @@ describe('config', () => {
         provider: 'openrouter',
         deepseekApiKey: 'page-key',
         useLocalAgent: true,
-        localAgentProvider: 'opencode',
+        localAgentProvider: 'workbuddy',
         localAgentUrl: 'http://127.0.0.1:9999',
         translationMode: 'literary',
         sourceLang: 'fr',
@@ -155,7 +155,7 @@ describe('config', () => {
       expect(config.documentDeepseekApiKey).toBe('page-key');
       expect(config.documentUseLocalAgent).toBe(true);
       expect(config.documentAutoSelectLocalAgent).toBe(true);
-      expect(config.documentLocalAgentProvider).toBe('opencode');
+      expect(config.documentLocalAgentProvider).toBe('workbuddy');
       expect(config.documentLocalAgentUrl).toBe('http://127.0.0.1:9999');
       expect(config.documentTranslationMode).toBe('literary');
       expect(config.documentSourceLang).toBe('auto');
@@ -233,12 +233,12 @@ describe('config', () => {
       expect(config.documentProvider).toBe('deepseek');
     });
 
-    it('keeps local agent OpenCode provider unaffected by remote provider normalization', async () => {
+    it('normalizes removed local agent provider to workbuddy', async () => {
       store['local:config'] = { provider: 'cloudflare', localAgentProvider: 'opencode', documentLocalAgentProvider: 'opencode' };
       const config = await getConfig();
       expect(config.provider).toBe('deepseek');
-      expect(config.localAgentProvider).toBe('opencode');
-      expect(config.documentLocalAgentProvider).toBe('opencode');
+      expect(config.localAgentProvider).toBe('workbuddy');
+      expect(config.documentLocalAgentProvider).toBe('workbuddy');
     });
 
     it('keeps document provider independent once a document profile is saved', async () => {

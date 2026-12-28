@@ -199,7 +199,7 @@ export default defineBackground({
     function getLocalAgentModelId(config: Awaited<ReturnType<typeof getConfig>>): string {
       const override = (config.localAgentModel || 'auto').trim();
       return override && override.toLowerCase() !== 'auto'
-        ? (/^(workbuddy|opencode):/i.test(override) ? override : config.localAgentProvider + ':' + override)
+        ? (/^workbuddy:/i.test(override) ? override : config.localAgentProvider + ':' + override)
         : config.localAgentProvider;
     }
 
@@ -1578,7 +1578,7 @@ export default defineBackground({
 
         const m = incoming as {
           context?: PageContext; history?: ChatMessage[]; jsonMode?: boolean;
-          backend?: 'translation' | 'remote' | 'workbuddy' | 'opencode' | 'api'; model?: string;
+          backend?: 'translation' | 'remote' | 'workbuddy' | 'api'; model?: string;
           thinkingMode?: 'disabled' | 'adaptive' | 'enabled';
           effort?: 'low' | 'medium' | 'high' | 'xhigh'; skillIds?: string[];
           remoteServiceToken?: string;
