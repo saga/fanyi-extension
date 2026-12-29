@@ -41,6 +41,7 @@ import { setupTouchEvents } from './content/touchGesture';
 import { setupMobileControls } from './content/mobileControls';
 import { findPdfSource } from './utils/pdfSource';
 import { saveOriginalFromContent } from './content/saveOriginal';
+import { showStatus, hideStatus } from './content/statusOverlay';
 import type { ContentMessage, FindPdfSourceResponse } from '../types/messages';
 
 import { logger } from '../utils/logger';
@@ -170,6 +171,11 @@ export default defineContentScript({
     const youTubeStatusCallback = (msg: string, type: string) => {
       if (type === 'error') {
         logger.warn('[YouTubeCaptions]', msg);
+        showStatus(msg, 'error');
+        setTimeout(hideStatus, 5000);
+      } else if (msg === '字幕翻译已启动' || msg === '已命中字幕缓存') {
+        showStatus(msg, 'success');
+        setTimeout(hideStatus, 2000);
       }
     };
 
@@ -320,10 +326,8 @@ export default defineContentScript({
         if (isYouTubeWatchPage()) {
           // 记录当前整页翻译对应的 videoId，供 SPA 导航时检测是否需要清理
           translatedVideoId = extractVideoId();
-          const config = await getConfig();
-          if (config.useLocalAgent || config.deepseekApiKey) {
-            void startYouTubeCaptionTranslation(config.deepseekApiKey || '', youTubeStatusCallback);
-          }
+          const captionConfig = await getConfig();
+          void startYouTubeCaptionTranslation(captionConfig.deepseekApiKey || '', youTubeStatusCallback);
         }
       } else if (action === 'restore') {
         ctrl.restore();

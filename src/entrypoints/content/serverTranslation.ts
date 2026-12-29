@@ -218,6 +218,7 @@ interface ServerHttpResponse {
   statusText: string;
   headers?: { get(name: string): string | null };
   text(): Promise<string>;
+  json(): Promise<any>;
 }
 
 /**
@@ -231,11 +232,12 @@ interface ServerHttpResponse {
  */
 async function requestTranslationServer(
   url: string,
-  init: { method: 'GET' | 'POST'; headers: Record<string, string>; body?: string },
+  init: { method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; signal?: AbortSignal },
 ): Promise<ServerHttpResponse> {
   try {
     return await fetch(url, init);
   } catch (directError) {
+    if (init.signal?.aborted) throw directError;
     const detail = directError instanceof Error ? directError.message : String(directError);
     logger.warn(
       '[ServerTranslation] direct fetch failed, retrying through background: ' +
@@ -265,6 +267,7 @@ async function requestTranslationServer(
       statusText: proxied.statusText,
       headers: { get: (name) => proxied.headers?.[name.toLowerCase()] ?? null },
       text: async () => proxied.body,
+      json: async () => JSON.parse(proxied.body),
     };
   }
 }
@@ -296,6 +299,58 @@ function buildClientInfo() {
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
   };
+}
+
+/**
+ * 通过服务端 /fanyi/blocks 翻译纯文本块（YouTube 字幕等）。
+ *
+ * 与网页翻译共用 provider / promptStyle / 服务端托管 Key，不要求用户额外配置
+ * DeepSeek API Key；直连受页面 CSP 拦截时由 background 重试。
+ */
+export async function translateTextBlocksViaServer(
+  config: Config,
+  blocks: Array<{ id: string; text: string }>,
+  signal?: AbortSignal,
+): Promise<Map<string, string>> {
+  if (blocks.length === 0) return new Map();
+  const provider = config.provider || 'deepseek';
+  const apiKey = config.deepseekApiKey?.trim();
+  const body = {
+    url: window.location.href,
+    title: document.title || '',
+    blocks,
+    source: config.sourceLang,
+    target: config.targetLang,
+    provider,
+    ...(provider === 'deepseek' && apiKey ? { apiKey } : {}),
+    promptStyle: config.promptStyle,
+    translationMode: 'technical',
+    qualityMode: config.webEnhancedQuality ? 'enhanced' : 'fast',
+    client: buildClientInfo(),
+    sessionId: getSessionId(),
+  };
+  const response = await requestTranslationServer(getBlocksServerUrl(config), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    let detail = text.substring(0, 300);
+    try {
+      const parsed = JSON.parse(text);
+      detail = parsed.detail || parsed.error || detail;
+    } catch { /* keep raw preview */ }
+    throw new Error(`服务端字幕翻译失败：HTTP ${response.status} - ${detail}`);
+  }
+  const data = await response.json() as { translations?: Record<string, string> };
+  const map = new Map<string, string>();
+  for (const block of blocks) {
+    const translated = data?.translations?.[block.id];
+    if (typeof translated === 'string' && translated.trim()) map.set(block.id, translated);
+  }
+  return map;
 }
 
 /**

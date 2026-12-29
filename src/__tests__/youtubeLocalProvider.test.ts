@@ -4,6 +4,13 @@ const mocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
 }));
 
+vi.mock('webextension-polyfill', () => ({
+  default: {
+    runtime: { sendMessage: vi.fn() },
+    storage: { local: {} },
+  },
+}));
+
 vi.mock('../entrypoints/utils/config', () => ({
   getConfig: mocks.getConfig,
 }));
@@ -102,5 +109,53 @@ describe('YouTube captions with the local Agent provider', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer local-test-token');
     expect(JSON.parse(String(init.body)).model).toBe('workbuddy');
+  });
+});
+
+describe('YouTube captions through the configured server provider', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getConfig.mockResolvedValue({
+      useLocalAgent: false,
+      provider: 'nvidia',
+      deepseekApiKey: '',
+      sourceLang: 'auto',
+      targetLang: 'zh',
+      promptStyle: 'default',
+      webEnhancedQuality: false,
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ translations: { 'caption-1': '你好' }, missingIds: [] }),
+      text: async () => '',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('uses /fanyi/blocks with the configured provider and no client DeepSeek key', async () => {
+    const result = await translateBatch('', [{ id: 'caption-1', text: 'Hello' }]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://s.sunxiunan.com/fanyi/blocks');
+    const body = JSON.parse(String(init.body));
+    expect(body.provider).toBe('nvidia');
+    expect(body.apiKey).toBeUndefined();
+    expect(body.blocks).toEqual([{ id: 'caption-1', text: 'Hello' }]);
+    expect(result.get('caption-1')).toBe('你好');
+  });
+
+  it('surfaces server errors with status and detail', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ error: 'Translation produced no results', detail: 'provider=nvidia failed' }),
+    });
+
+    await expect(translateBatch('', [{ id: 'caption-1', text: 'Hello' }]))
+      .rejects.toThrow(/服务端字幕翻译失败：HTTP 500.*provider=nvidia failed/);
   });
 });

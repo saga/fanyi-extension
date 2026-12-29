@@ -12,6 +12,7 @@
  */
 import type { CaptionEvent, ProgressCallback } from './types';
 import { getConfig } from '../../utils/config';
+import { translateTextBlocksViaServer } from '../serverTranslation';
 
 import { logger } from '../../../utils/logger';
 // =============================================================================
@@ -78,9 +79,6 @@ function repairTruncatedJson(text: string): string {
 // 单批翻译
 // =============================================================================
 
-const CAPTION_API_URL = 'https://api.deepseek.com/v1/chat/completions';
-const CAPTION_MODEL = 'deepseek-v4-flash';
-
 /**
  * 字幕专用简化 system prompt。
  *
@@ -104,9 +102,12 @@ interface TranslationEntry {
 }
 
 /**
- * 调用 DeepSeek API 翻译一批字幕。返回 id -> translated_text 的映射。
+ * 翻译一批字幕。返回 id -> translated_text 的映射。
  *
- * @param apiKey DeepSeek API Key
+ * 本机模式走 Literature Service；其余模式走服务端 /fanyi/blocks，
+ * 与网页翻译共用 provider 与服务端托管 Key。
+ *
+ * @param apiKey 保留参数以兼容既有调用方；远程 Key 由服务端配置管理
  * @param blocks 要翻译的字幕块（id + text）
  * @param signal AbortSignal，取消时立即中止 fetch 请求
  */
@@ -120,6 +121,17 @@ export async function translateBatch(
   // 取消检查：如果已经 abort，直接返回空 map
   if (signal?.aborted) return new Map();
 
+  const config = await getConfig();
+  const useLocalAgent = config.useLocalAgent === true;
+  if (!useLocalAgent) {
+    logger.debug('[YouTubeCaptions] server blocks request start', {
+      endpoint: 'fanyi/blocks',
+      provider: config.provider || 'deepseek',
+      blocks: blocks.length,
+    });
+    return translateTextBlocksViaServer(config, blocks, signal);
+  }
+
   const blocksJson = JSON.stringify(blocks, null, 2);
   // 估算输入 token 数（英文 ≈ 4 字符/token，JSON 结构开销另算）
   // 输出通常和输入差不多（中文翻译可能更短，但留余量 ×2）
@@ -127,7 +139,6 @@ export async function translateBatch(
   const maxTokens = Math.max(2048, estimatedInputTokens * 2);
 
   const body = {
-    model: CAPTION_MODEL,
     messages: [
       { role: 'system' as const, content: CAPTION_SYSTEM_PROMPT },
       { role: 'user' as const, content: 'JSON:\n\n' + blocksJson },
@@ -139,40 +150,26 @@ export async function translateBatch(
     stream: false,
   };
 
-  // YouTube 字幕以前绕开 background，直接请求 DeepSeek；本机 Provider 开启时
-  // 这会让字幕意外流出到远程 API。现在遵守与网页/文档相同的本机优先级。
-  const config = await getConfig();
-  const useLocalAgent = config.useLocalAgent === true;
-  let endpoint = CAPTION_API_URL;
-  let requestBody: typeof body = body;
-  let headers: Record<string, string> = {
+  let base = config.localAgentUrl || 'http://127.0.0.1:8789';
+  while (base.endsWith('/')) base = base.slice(0, -1);
+  const endpoint = new URL('/v1/chat/completions', base).toString();
+
+  const override = (config.localAgentModel || 'auto').trim();
+  const model = override && override.toLowerCase() !== 'auto'
+    ? (/^workbuddy:/i.test(override)
+      ? override
+      : (config.localAgentProvider || 'workbuddy') + ':' + override)
+    : (config.localAgentProvider || 'workbuddy');
+
+  const requestBody = { ...body, model };
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: 'Bearer ' + apiKey,
+    ...(config.localAgentToken ? { Authorization: 'Bearer ' + config.localAgentToken } : {}),
   };
 
-  if (useLocalAgent) {
-    let base = config.localAgentUrl || 'http://127.0.0.1:8789';
-    while (base.endsWith('/')) base = base.slice(0, -1);
-    endpoint = new URL('/v1/chat/completions', base).toString();
-
-    const override = (config.localAgentModel || 'auto').trim();
-    const model = override && override.toLowerCase() !== 'auto'
-      ? (/^workbuddy:/i.test(override)
-        ? override
-        : (config.localAgentProvider || 'workbuddy') + ':' + override)
-      : (config.localAgentProvider || 'workbuddy');
-
-    requestBody = { ...body, model };
-    headers = {
-      'Content-Type': 'application/json',
-      ...(config.localAgentToken ? { Authorization: 'Bearer ' + config.localAgentToken } : {}),
-    };
-  }
-
-  logger.debug(
-    useLocalAgent ? '[LocalAgent][YouTubeCaptions] request start' : '[YouTubeCaptions] DeepSeek request start',
-    { endpoint, model: requestBody.model, blocks: blocks.length, inputChars: blocksJson.length },
-  );
+  logger.debug('[LocalAgent][YouTubeCaptions] request start', {
+    endpoint, model: requestBody.model, blocks: blocks.length, inputChars: blocksJson.length,
+  });
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
@@ -182,32 +179,29 @@ export async function translateBatch(
 
   if (!response.ok) {
     const responseText = await response.text().catch(() => '');
-    if (useLocalAgent) {
-      let message = responseText.slice(0, 1000);
-      let requestId = '';
-      let provider = '';
-      try {
-        const parsed = JSON.parse(responseText);
-        const error = parsed?.error;
-        if (error && typeof error === 'object') {
-          message = typeof error.message === 'string' ? error.message : message;
-          requestId = typeof error.request_id === 'string' ? error.request_id : '';
-          provider = typeof error.provider === 'string' ? error.provider : '';
-        } else if (typeof error === 'string') {
-          message = error;
-        }
-      } catch { /* keep a bounded raw response preview for diagnostics */ }
-      logger.error('[LocalAgent][YouTubeCaptions] HTTP request failed', {
-        endpoint, status: response.status, provider, requestId, responseBody: responseText.slice(0, 2000),
-      });
-      throw new Error(
-        'Literature Service 字幕翻译失败：HTTP ' + response.status + ' - ' + message +
-        (provider ? ' (provider: ' + provider + ')' : '') +
-        (requestId ? ' (Literature Service request ID: ' + requestId + ')' : '') +
-        '。当前为强制本机模式，不会回退到远程 API。',
-      );
-    }
-    throw new Error('DeepSeek API error: HTTP ' + response.status + ' - ' + responseText.substring(0, 200));
+    let message = responseText.slice(0, 1000);
+    let requestId = '';
+    let provider = '';
+    try {
+      const parsed = JSON.parse(responseText);
+      const error = parsed?.error;
+      if (error && typeof error === 'object') {
+        message = typeof error.message === 'string' ? error.message : message;
+        requestId = typeof error.request_id === 'string' ? error.request_id : '';
+        provider = typeof error.provider === 'string' ? error.provider : '';
+      } else if (typeof error === 'string') {
+        message = error;
+      }
+    } catch { /* keep a bounded raw response preview for diagnostics */ }
+    logger.error('[LocalAgent][YouTubeCaptions] HTTP request failed', {
+      endpoint, status: response.status, provider, requestId, responseBody: responseText.slice(0, 2000),
+    });
+    throw new Error(
+      'Literature Service 字幕翻译失败：HTTP ' + response.status + ' - ' + message +
+      (provider ? ' (provider: ' + provider + ')' : '') +
+      (requestId ? ' (Literature Service request ID: ' + requestId + ')' : '') +
+      '。当前为强制本机模式，不会回退到远程 API。',
+    );
   }
 
   let data: any;
@@ -215,19 +209,14 @@ export async function translateBatch(
     data = await response.json();
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(useLocalAgent
-      ? 'Literature Service 字幕翻译返回了非 JSON 响应：' + detail
-      : 'DeepSeek 返回了无效响应：响应体不是合法 JSON');
+    throw new Error('Literature Service 字幕翻译返回了非 JSON 响应：' + detail);
   }
   const content = data?.choices?.[0]?.message?.content;
   if (!content || typeof content !== 'string') {
-    logger.error(
-      useLocalAgent ? '[LocalAgent][YouTubeCaptions] Invalid response' : '[YouTubeCaptions] Invalid response',
-      { endpoint, responsePreview: JSON.stringify(data).substring(0, 1000) },
-    );
-    throw new Error(useLocalAgent
-      ? 'Literature Service 字幕翻译返回了无效响应：缺少 choices[0].message.content'
-      : 'DeepSeek 返回了无效响应: 缺少 choices[0].message.content');
+    logger.error('[LocalAgent][YouTubeCaptions] Invalid response', {
+      endpoint, responsePreview: JSON.stringify(data).substring(0, 1000),
+    });
+    throw new Error('Literature Service 字幕翻译返回了无效响应：缺少 choices[0].message.content');
   }
 
   let cleaned = stripThinkingTags(content);
@@ -245,19 +234,13 @@ export async function translateBatch(
       const parsed = JSON.parse(repaired);
       return parseTranslations(parsed);
     } catch (parseError) {
-      logger.warn(
-        useLocalAgent
-          ? '[LocalAgent][YouTubeCaptions] Failed to parse translation JSON:'
-          : '[YouTubeCaptions] Failed to parse translation JSON:',
-        { responsePreview: cleaned.substring(0, 1000), error: parseError instanceof Error ? parseError.message : String(parseError) },
+      logger.warn('[LocalAgent][YouTubeCaptions] Failed to parse translation JSON:', {
+        responsePreview: cleaned.substring(0, 1000), error: parseError instanceof Error ? parseError.message : String(parseError),
+      });
+      throw new Error(
+        'Literature Service 字幕翻译返回了无效 JSON；检查本机服务终端中对应请求 ID 的日志后重试。响应预览：' +
+        cleaned.substring(0, 300),
       );
-      if (useLocalAgent) {
-        throw new Error(
-          'Literature Service 字幕翻译返回了无效 JSON；检查本机服务终端中对应请求 ID 的日志后重试。响应预览：' +
-          cleaned.substring(0, 300),
-        );
-      }
-      return new Map();
     }
   }
 }
