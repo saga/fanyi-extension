@@ -433,3 +433,8 @@ export async function hasApiKey(): Promise<boolean> {
   const config = await getConfig();
   return !!config.deepseekApiKey;
 }
+
+/** 当前翻译路由是否需要用户填写本地 DeepSeek API Key。 */
+export function needsLocalDeepSeekKey(config: Pick<Config, 'useLocalAgent' | 'useServerTranslation' | 'provider'>): boolean {
+  return !config.useLocalAgent && (!config.useServerTranslation || config.provider === 'deepseek');
+}

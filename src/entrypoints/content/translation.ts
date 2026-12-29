@@ -5,7 +5,7 @@ import { hasContentIframe, shouldTranslateEmbeddedFrames } from '../utils/embedd
 import { getDomainParkingPageMessage } from '../utils/domainParkingGuard';
 import { buildNodeMap } from '../utils/blockExtractor';
 import { buildChunks } from '../utils/chunkBuilder';
-import { getConfig } from '../utils/config';
+import { getConfig, needsLocalDeepSeekKey } from '../utils/config';
 import { DOMObserverManager } from '../utils/domObserver';
 import { extractGlossaryLocal } from '../utils/glossaryExtractor';
 import { matchSiteRule } from '../../rules';
@@ -169,9 +169,7 @@ export function createTranslationController(
       }
 
       const config = await getConfig();
-      // 使用服务端翻译且 provider 不是 deepseek 时，才不需要本地 API Key；
-      // 其他情况（本地翻译、或服务端翻译但 provider=deepseek）都需要 API Key。
-      const needApiKey = !config.useLocalAgent && (!config.useServerTranslation || config.provider === 'deepseek');
+      const needApiKey = needsLocalDeepSeekKey(config);
       if (needApiKey && !config.deepseekApiKey) {
         showStatus('API Key 没有配置', 'error');
         setTimeout(hideStatus, 5000);

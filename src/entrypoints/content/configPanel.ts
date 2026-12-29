@@ -1,5 +1,5 @@
 import browser from 'webextension-polyfill';
-import { getConfig, setConfig, type Config } from '../utils/config';
+import { getConfig, setConfig, needsLocalDeepSeekKey, type Config } from '../utils/config';
 import { showStatus, hideStatus } from './statusOverlay';
 import type { ValidateApiKeyResponse } from '../../types/messages';
 
@@ -217,9 +217,7 @@ async function saveConfigFromPanel(panel: HTMLElement, isMobile: boolean): Promi
   const providerSelect = panel.querySelector('.fanyi-provider') as HTMLSelectElement | null;
   const provider = (providerSelect?.value || 'deepseek') as Config['provider'];
 
-  // 使用服务端翻译且 provider 不是 deepseek 时，才不需要本地 API Key；
-  // 其他情况（本地翻译、或服务端翻译但 provider=deepseek）都需要 API Key。
-  const needApiKey = !existingConfig.useLocalAgent && (!useServer || provider === 'deepseek');
+  const needApiKey = needsLocalDeepSeekKey({ ...existingConfig, useServerTranslation: useServer, provider });
   if (needApiKey && !apiKey) {
     showStatus('API Key 不能为空', 'error');
     setTimeout(hideStatus, 2000);

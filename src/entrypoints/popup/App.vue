@@ -42,7 +42,7 @@
           <span class="chevron" :class="{ open: moreExpanded }">▸</span>
         </button>
         <div v-if="moreExpanded" class="server-group">
-          <div v-if="!config.useLocalAgent" class="input-item">
+          <div v-if="needsDeepSeekKey" class="input-item">
             <label>DeepSeek API Key</label>
             <input
               type="password"
@@ -215,7 +215,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
+import { getConfig, setConfig, needsLocalDeepSeekKey, type Config } from '@/entrypoints/utils/config';
 import { isLocalAgentServiceAvailable } from '@/entrypoints/utils/localAgentHealth';
 import { openSidePanel } from '@/entrypoints/utils/sidePanel';
 import { isLocalPdfFileUrl, isPdfDownloadUrl, isPdfUrl } from '@/entrypoints/utils/pdfSource';
@@ -244,6 +244,7 @@ const config = ref<Config>({
   localAgentToken: '',
 } as Config);
 
+const needsDeepSeekKey = computed(() => needsLocalDeepSeekKey(config.value));
 const apiStatus = ref<'checking' | 'ok' | 'fail' | 'unknown'>('unknown');
 /** 后端返回的失败原因（如「端口没在监听」），比笼统的「不可用」更可操作。 */
 const apiStatusDetail = ref('');
@@ -401,9 +402,14 @@ function onServerUrlChange() {
 }
 
 async function checkApiKey() {
-  if (!config.value.useLocalAgent && !config.value.deepseekApiKey) {
+  if (needsDeepSeekKey.value && !config.value.deepseekApiKey) {
     apiStatus.value = 'fail';
     apiStatusDetail.value = '未配置 API Key，也未启用本机模式';
+    return;
+  }
+  if (!needsDeepSeekKey.value && !config.value.useLocalAgent) {
+    apiStatus.value = 'ok';
+    apiStatusDetail.value = '';
     return;
   }
   apiStatus.value = 'checking';

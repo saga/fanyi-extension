@@ -1,6 +1,6 @@
 import browser from 'webextension-polyfill';
 import { DeepSeekTranslationService, type PromptStyle, type TranslationMode } from './service/deepseek';
-import { getConfig, setConfig } from './utils/config';
+import { getConfig, setConfig, needsLocalDeepSeekKey } from './utils/config';
 import { resolveTranslationChatRoute, describeRemoteChatBackendError } from './utils/chatRouting';
 import {
   getCachedTranslation,
@@ -809,7 +809,7 @@ export default defineBackground({
     ) {
       try {
         const config = await getConfig();
-        if (!config.useLocalAgent && !config.deepseekApiKey) {
+        if (needsLocalDeepSeekKey(config) && !config.deepseekApiKey) {
           sendResponse({ success: false, error: 'DeepSeek API Key not configured' });
           return;
         }
@@ -1170,7 +1170,7 @@ export default defineBackground({
     ) {
       try {
         const config = await getConfig();
-        if (!config.useLocalAgent && !config.deepseekApiKey) {
+        if (needsLocalDeepSeekKey(config) && !config.deepseekApiKey) {
           sendResponse({ success: false, error: 'DeepSeek API Key not configured' });
           return;
         }
@@ -1364,7 +1364,7 @@ export default defineBackground({
                 : `本机服务校验失败：${detail}`,
             });
           }
-        } else if (config.deepseekApiKey) {
+        } else if (!needsLocalDeepSeekKey(config) || config.deepseekApiKey) {
           sendResponse({ success: true, config });
         } else {
           sendResponse({ success: false, error: 'API Key 未配置' });

@@ -13,7 +13,7 @@ vi.mock('@wxt-dev/storage', () => {
   };
 });
 
-import { getConfig, setConfig, resetConfig, DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES } from '../entrypoints/utils/config';
+import { getConfig, setConfig, resetConfig, needsLocalDeepSeekKey, DEFAULT_DOCUMENT_CODEBUDDY_TASK_PROFILES } from '../entrypoints/utils/config';
 import type { Config } from '../entrypoints/utils/config';
 
 const defaultConfig: Config = {
@@ -306,5 +306,16 @@ describe('CodeBuddy prompt-cache retention configuration', () => {
     const normalized = await getConfig();
     expect(normalized.documentCodeBuddyTaskProfiles.translation.promptCacheRetention).toBe('short');
     expect(normalized.documentCodeBuddyTaskProfiles.accuracyReview.promptCacheRetention).toBe('long');
+  });
+});
+
+describe('needsLocalDeepSeekKey', () => {
+  it('only requires a local DeepSeek key on direct or DeepSeek server routes', () => {
+    expect(needsLocalDeepSeekKey({ useLocalAgent: false, useServerTranslation: false, provider: 'deepseek' })).toBe(true);
+    expect(needsLocalDeepSeekKey({ useLocalAgent: false, useServerTranslation: true, provider: 'deepseek' })).toBe(true);
+    expect(needsLocalDeepSeekKey({ useLocalAgent: false, useServerTranslation: true, provider: 'nvidia' })).toBe(false);
+    expect(needsLocalDeepSeekKey({ useLocalAgent: false, useServerTranslation: true, provider: 'gemini' })).toBe(false);
+    expect(needsLocalDeepSeekKey({ useLocalAgent: false, useServerTranslation: true, provider: 'openrouter' })).toBe(false);
+    expect(needsLocalDeepSeekKey({ useLocalAgent: true, useServerTranslation: false, provider: 'deepseek' })).toBe(false);
   });
 });

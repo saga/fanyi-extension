@@ -374,7 +374,7 @@ import type { AgentToolRequest } from '@/entrypoints/utils/agentToolProtocol';
 import { executeAgentToolInExtension, previewAgentPageClick, type AgentToolArtifact } from '@/entrypoints/utils/agentToolExecution';
 import { getChromeDebuggerApi, withDebuggerNotice } from '@/entrypoints/utils/debuggerNotice';
 import type { PageActionResult } from '@/entrypoints/utils/pageScriptExecution';
-import { getConfig, setConfig, type Config } from '@/entrypoints/utils/config';
+import { getConfig, setConfig, needsLocalDeepSeekKey, type Config } from '@/entrypoints/utils/config';
 import { createChatHistoryKey as historyKey } from './chatHistory';
 import { CHAT_API_DEFAULTS, validateChatApiSettings } from '@/entrypoints/service/chatApi';
 import { buildChatModelChoices, defaultTranslationModel, isModelForOtherProvider, translationProviderModelChoices } from '@/entrypoints/utils/chatModelChoices';
@@ -651,7 +651,9 @@ async function loadChatOptions() {
   translationLocalProvider.value = config.localAgentProvider || 'workbuddy';
   const storedBackend = config.chatBackend || 'translation';
   // 旧配置选了远端服务但没填 Token，这条链路从来发不出请求；自动切到可工作的翻译配置。
-  chatBackend.value = storedBackend === 'remote' && !config.remoteServiceToken && config.deepseekApiKey
+  // 服务端托管 Provider（NVIDIA/Gemini/OpenRouter）与本机模式同样不需要 DeepSeek Key。
+  const translationBackendUsable = !needsLocalDeepSeekKey(config) || !!config.deepseekApiKey;
+  chatBackend.value = storedBackend === 'remote' && !config.remoteServiceToken && translationBackendUsable
     ? 'translation' : storedBackend;
   if (chatBackend.value !== storedBackend) await setConfig({ chatBackend: chatBackend.value });
   chatProvider.value = config.chatProvider || 'deepseek';
