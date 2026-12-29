@@ -346,7 +346,6 @@ async function handleFullTranslation(
   }
 
   // 站点规则：forceDirectTranslation 强制走 direct deepseek，跳过服务端翻译。
-  // YouTube 等重 SPA 站点 clone 整页 HTML 又慢又容易抓到动态内容。
   const siteRule = matchSiteRule(window.location.href)?.siteRule;
   const forceDirect = siteRule?.forceDirectTranslation === true;
   const skipGlossary = siteRule?.skipGlossary === true;

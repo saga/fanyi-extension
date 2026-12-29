@@ -11,6 +11,7 @@ import {
 import type { Config } from '../entrypoints/utils/config';
 import type { TextBlock } from '../entrypoints/utils/blockExtractor';
 import type { TranslationState } from '../entrypoints/content/translationTypes';
+import { matchSiteRule } from '../rules';
 
 const diagnosticStorage = vi.hoisted(() => {
   const state = { rows: [] as unknown[] };
@@ -832,5 +833,13 @@ describe('translateViaServer (batched blocks)', () => {
 
     await expect(translateViaServer(baseConfig, blocks, nodeMap)).rejects.toThrow('第 2/2 批服务端翻译失败: 500');
     expect(applyBlockTranslation).not.toHaveBeenCalled();
+  });
+});
+
+describe('YouTube 整页翻译路由', () => {
+  it('不强制直连 DeepSeek，跟随用户配置的 provider', () => {
+    const matched = matchSiteRule('https://www.youtube.com/watch?v=l2NDzgAdMqg');
+    expect(matched?.siteRule.forceDirectTranslation).not.toBe(true);
+    expect(matched?.siteRule.skipGlossary).toBe(true);
   });
 });
